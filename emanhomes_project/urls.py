@@ -26,7 +26,7 @@ from core.views import (
 
 
 def robots_txt(request):
-    if settings.SITE_NOINDEX or request.get_host().endswith('.onrender.com'):
+    if settings.SITE_NOINDEX or request.get_host().endswith(settings.NOINDEX_HOST_SUFFIXES):
         return HttpResponse("User-agent: *\nDisallow: /\n", content_type='text/plain')
     sitemap_url = request.build_absolute_uri(reverse('django.contrib.sitemaps.views.sitemap'))
     return HttpResponse(f"User-agent: *\nAllow: /\nSitemap: {sitemap_url}\n", content_type='text/plain')

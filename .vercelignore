@@ -1,0 +1,6 @@
+.github/
+docs/
+venv/
+.env
+db.sqlite3
+media/

@@ -35,7 +35,7 @@ The website and property platform for **Eman Homes Limited GH**, based in East L
 
 ## 🚀 Tech stack
 
-* **Backend:** Python 3.11, Django 5.2 LTS
+* **Backend:** Python 3.12, Django 5.2 LTS
 * **Database:** PostgreSQL in production and staging; SQLite for local development
 * **Frontend:** server-rendered Django templates, Bootstrap 5, a little vanilla JavaScript
 * **Static files:** WhiteNoise

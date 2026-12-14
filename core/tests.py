@@ -139,11 +139,12 @@ class MediaStorageSettingsTests(TestCase):
         import os
         import subprocess
         import sys
-        child_env = {k: v for k, v in os.environ.items() if k not in ('RENDER', 'CLOUDINARY_URL', 'DEBUG')}
+        child_env = {k: v for k, v in os.environ.items() if k not in ('RENDER', 'VERCEL', 'VERCEL_ENV', 'VERCEL_URL', 'VERCEL_BRANCH_URL', 'VERCEL_PROJECT_PRODUCTION_URL', 'CLOUDINARY_URL', 'DEBUG')}
         child_env.update(SECRET_KEY='test', DJANGO_SETTINGS_MODULE='emanhomes_project.settings', **env)
         return subprocess.run(
             [sys.executable, '-c',
              'import django; django.setup(); from django.conf import settings; '
+             'print(settings.ALLOWED_HOSTS, settings.CSRF_TRUSTED_ORIGINS, settings.SITE_NOINDEX); '
              'print(settings.STORAGES["default"]["BACKEND"], settings.DEBUG, settings.SECURE_SSL_REDIRECT)'],
             env=child_env, capture_output=True, text=True,
         )
@@ -161,7 +162,28 @@ class MediaStorageSettingsTests(TestCase):
     def test_render_refuses_to_start_without_cloudinary(self):
         result = self._load_settings(RENDER='true')
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('CLOUDINARY_URL must be set on Render', result.stderr)
+        self.assertIn('CLOUDINARY_URL must be set on hosted deployments', result.stderr)
+
+    def test_vercel_refuses_to_start_without_cloudinary(self):
+        result = self._load_settings(VERCEL='1')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('CLOUDINARY_URL must be set on hosted deployments', result.stderr)
+
+    def test_vercel_hostnames_are_allowed(self):
+        result = self._load_settings(
+            VERCEL='1', VERCEL_ENV='production', CLOUDINARY_URL='cloudinary://k:s@demo',
+            VERCEL_URL='emanhomes-abc123.vercel.app', VERCEL_PROJECT_PRODUCTION_URL='emanhomes.com',
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("'emanhomes-abc123.vercel.app'", result.stdout)
+        self.assertIn("'https://emanhomes-abc123.vercel.app'", result.stdout)
+        self.assertEqual(result.stdout.count("'emanhomes.com'"), 1)  # already in the defaults; not duplicated
+        self.assertIn('] False\n', result.stdout)  # production is indexable
+
+    def test_vercel_previews_are_noindex(self):
+        result = self._load_settings(VERCEL='1', VERCEL_ENV='preview', CLOUDINARY_URL='cloudinary://k:s@demo')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('] True\n', result.stdout)
 
     def test_debug_defaults_off_with_https_redirect(self):
         result = self._load_settings()
@@ -174,7 +196,37 @@ class MediaStorageSettingsTests(TestCase):
     def test_debug_is_refused_on_render(self):
         result = self._load_settings(DEBUG='true', RENDER='true', CLOUDINARY_URL='cloudinary://k:s@demo')
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('DEBUG must not be enabled on Render', result.stderr)
+        self.assertIn('DEBUG must not be enabled on a hosted deployment', result.stderr)
+
+    def test_debug_is_refused_on_vercel(self):
+        result = self._load_settings(DEBUG='true', VERCEL='1', CLOUDINARY_URL='cloudinary://k:s@demo')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('DEBUG must not be enabled on a hosted deployment', result.stderr)
+
+    def _database_settings(self, url):
+        import json
+        import os
+        import subprocess
+        import sys
+        env = {k: v for k, v in os.environ.items() if k not in ('RENDER', 'VERCEL', 'DEBUG')}
+        env.update(SECRET_KEY='test', DJANGO_SETTINGS_MODULE='emanhomes_project.settings', DATABASE_URL=url)
+        result = subprocess.run(
+            [sys.executable, '-c',
+             'import json; from django.conf import settings; d = settings.DATABASES["default"]; '
+             'print(json.dumps({k: d.get(k) for k in ("HOST", "CONN_HEALTH_CHECKS", "DISABLE_SERVER_SIDE_CURSORS")}))'],
+            env=env, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def test_neon_pooled_endpoint_disables_server_side_cursors(self):
+        db = self._database_settings('postgres://u:p@ep-calm-1-pooler.eu-west-2.aws.neon.tech/neondb')
+        self.assertTrue(db['DISABLE_SERVER_SIDE_CURSORS'])
+        self.assertTrue(db['CONN_HEALTH_CHECKS'])
+
+    def test_direct_endpoint_keeps_server_side_cursors(self):
+        db = self._database_settings('postgres://u:p@ep-calm-1.eu-west-2.aws.neon.tech/neondb')
+        self.assertFalse(db['DISABLE_SERVER_SIDE_CURSORS'])
 
 
 @override_settings(SECURE_SSL_REDIRECT=True)
@@ -238,7 +290,7 @@ class RenderHostnameTests(TestCase):
         import os
         import subprocess
         import sys
-        env = {k: v for k, v in os.environ.items() if k not in ('RENDER', 'CLOUDINARY_URL')}
+        env = {k: v for k, v in os.environ.items() if k not in ('RENDER', 'VERCEL', 'CLOUDINARY_URL')}
         env.update(
             SECRET_KEY='test', DJANGO_SETTINGS_MODULE='emanhomes_project.settings',
             RENDER_EXTERNAL_HOSTNAME='eman-homes-staging.onrender.com',
@@ -727,6 +779,27 @@ class EnquiryRateLimitTests(TestCase):
                                                HTTP_X_FORWARDED_FOR='10.0.0.1')), '203.0.113.9')
         self.assertEqual(client_ip(factory.get('/', HTTP_X_FORWARDED_FOR='203.0.113.7, 10.0.0.1')), '203.0.113.7')
         self.assertEqual(client_ip(factory.get('/')), '127.0.0.1')
+
+    @override_settings(ON_VERCEL=True)
+    def test_client_ip_on_vercel_ignores_spoofable_cloudflare_header(self):
+        from django.test import RequestFactory
+
+        from .spam import client_ip
+        factory = RequestFactory()
+        request = factory.get('/', HTTP_CF_CONNECTING_IP='198.51.100.66',
+                              HTTP_X_VERCEL_FORWARDED_FOR='203.0.113.5', HTTP_X_REAL_IP='203.0.113.6')
+        self.assertEqual(client_ip(request), '203.0.113.5')
+        self.assertEqual(client_ip(factory.get('/', HTTP_X_REAL_IP='203.0.113.6')), '203.0.113.6')
+
+    def test_rate_limit_fails_open_when_cache_is_unavailable(self):
+        from unittest import mock
+
+        from django.db import DatabaseError
+        with mock.patch('core.spam.cache.add', side_effect=DatabaseError('no cache table')):
+            with self.assertLogs('core.spam', level='ERROR'):
+                response = self.client.post(reverse('contact'), ENQUIRY)
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(ContactMessage.objects.count(), 1)
 
 
 # --- Legal pages and official Facebook ----------------------------------------------
@@ -1293,6 +1366,12 @@ class SeoAndSharingTests(TestCase):
         self.assertContains(robots, 'Disallow: /')
         self.assertNotContains(robots, 'Sitemap:')
 
+    @override_settings(ALLOWED_HOSTS=['*'])
+    def test_vercel_addresses_are_not_indexed(self):
+        host = {'HTTP_HOST': 'emanhomes-git-staging.vercel.app'}
+        self.assertIn('<meta name="robots" content="noindex, nofollow">', self.head(reverse('home'), **host))
+        self.assertContains(self.client.get('/robots.txt', **host), 'Disallow: /')
+
     @override_settings(SITE_NOINDEX=True)
     def test_noindex_setting(self):
         self.assertIn('noindex, nofollow', self.head(reverse('home')))
@@ -1325,7 +1404,7 @@ class ErrorAlertTests(TestCase):
         import os
         import subprocess
         import sys
-        env = {k: v for k, v in os.environ.items() if k not in ('ADMIN_EMAILS', 'RENDER')}
+        env = {k: v for k, v in os.environ.items() if k not in ('ADMIN_EMAILS', 'RENDER', 'VERCEL')}
         env.update(SECRET_KEY='test', DJANGO_SETTINGS_MODULE='emanhomes_project.settings',
                    LEAD_NOTIFICATION_EMAIL='leads@example.com')
         result = subprocess.run([sys.executable, '-c', 'import django; django.setup(); from django.conf import '

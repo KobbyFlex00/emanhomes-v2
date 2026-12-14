@@ -24,10 +24,17 @@ SECRET_KEY = os.environ.get('SECRET_KEY')
 if not SECRET_KEY:
     raise ImproperlyConfigured('SECRET_KEY must be set in the environment.')
 
+# Hosting platform. Both set these variables in every build and runtime environment.
+ON_RENDER = bool(os.environ.get('RENDER'))
+ON_VERCEL = bool(os.environ.get('VERCEL'))
+HOSTED = ON_RENDER or ON_VERCEL
+# Vercel: 'production', 'preview' or 'development'.
+VERCEL_ENV = os.environ.get('VERCEL_ENV', '')
+
 # SECURITY: defaults to False; only set DEBUG=true for local development.
 DEBUG = env_bool('DEBUG', False)
-if DEBUG and os.environ.get('RENDER'):
-    raise ImproperlyConfigured('DEBUG must not be enabled on Render.')
+if DEBUG and HOSTED:
+    raise ImproperlyConfigured('DEBUG must not be enabled on a hosted deployment.')
 
 ALLOWED_HOSTS = [host for host in os.environ.get(
     'ALLOWED_HOSTS', 'localhost,127.0.0.1,emanhomes.com,www.emanhomes.com'
@@ -42,6 +49,12 @@ RENDER_EXTERNAL_HOSTNAME = os.environ.get('RENDER_EXTERNAL_HOSTNAME')
 if RENDER_EXTERNAL_HOSTNAME:
     ALLOWED_HOSTS.append(RENDER_EXTERNAL_HOSTNAME)
     CSRF_TRUSTED_ORIGINS.append(f'https://{RENDER_EXTERNAL_HOSTNAME}')
+# Vercel provides the deployment's own *.vercel.app hostnames (no scheme).
+for _name in ('VERCEL_URL', 'VERCEL_BRANCH_URL', 'VERCEL_PROJECT_PRODUCTION_URL'):
+    _host = os.environ.get(_name, '').strip()
+    if _host and _host not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(_host)
+        CSRF_TRUSTED_ORIGINS.append(f'https://{_host}')
 
 INSTALLED_APPS = [
     'cloudinary_storage',
@@ -94,10 +107,15 @@ if database_url:
     DATABASES = {
         'default': dj_database_url.parse(
             database_url,
-            conn_max_age=600,
+            conn_max_age=int(os.environ.get('DATABASE_CONN_MAX_AGE', '600')),
+            conn_health_checks=True,
             ssl_require=env_bool('DATABASE_SSL_REQUIRE', True),
         )
     }
+    # Neon's pooled endpoint ('-pooler' host) is PgBouncer in transaction mode,
+    # which cannot hold server-side cursors open across statements.
+    if '-pooler' in (DATABASES['default'].get('HOST') or ''):
+        DATABASES['default']['DISABLE_SERVER_SIDE_CURSORS'] = True
 else:
     DATABASES = {
         'default': {
@@ -105,6 +123,16 @@ else:
             'NAME': BASE_DIR / 'db.sqlite3',
         }
     }
+
+# Shared by every web worker and serverless instance, so the enquiry rate limit
+# holds across all of them. Create the table with `manage.py createcachetable`
+# (build.sh and scripts/vercel_build.py do this; tests create it automatically).
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.db.DatabaseCache',
+        'LOCATION': 'django_cache',
+    }
+}
 
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
@@ -126,16 +154,16 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 STATICFILES_STORAGE = 'whitenoise.storage.CompressedStaticFilesStorage'
 
 # --- MEDIA (Cloudinary) ---
-# Render's disk is ephemeral, so hosted environments must store uploads in
-# Cloudinary. Local development and CI fall back to the filesystem.
+# Hosted disks are ephemeral (Render) or read-only (Vercel), so hosted environments
+# must store uploads in Cloudinary. Local development and CI fall back to the filesystem.
 cloudinary.config(
     secure=True
 )
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 USE_CLOUDINARY_MEDIA = bool(os.environ.get('CLOUDINARY_URL'))
-if os.environ.get('RENDER') and not USE_CLOUDINARY_MEDIA:
-    raise ImproperlyConfigured('CLOUDINARY_URL must be set on Render so media uploads persist.')
+if HOSTED and not USE_CLOUDINARY_MEDIA:
+    raise ImproperlyConfigured('CLOUDINARY_URL must be set on hosted deployments so media uploads persist.')
 
 STORAGES = {
     'default': {
@@ -182,8 +210,10 @@ EMAIL_SUBJECT_PREFIX = os.environ.get('EMAIL_SUBJECT_PREFIX', '[EmanHomes] ')
 # --- SEO ---
 # Canonical address used for canonical links, share previews and structured data.
 SITE_URL = os.environ.get('SITE_URL', 'https://emanhomes.com').rstrip('/')
-# Ask search engines not to index this deployment (also automatic on *.onrender.com hosts).
-SITE_NOINDEX = env_bool('SITE_NOINDEX', False)
+# Ask search engines not to index this deployment. Vercel preview deployments are
+# never indexed, and neither are the platforms' own hostnames (see NOINDEX_HOST_SUFFIXES).
+SITE_NOINDEX = env_bool('SITE_NOINDEX', False) or VERCEL_ENV == 'preview'
+NOINDEX_HOST_SUFFIXES = ('.onrender.com', '.vercel.app')
 # Google Search Console 'HTML tag' verification: only the content="..." value.
 # Not a secret: Google reads it from the public page. Override with the env var if it changes.
 GOOGLE_SITE_VERIFICATION = os.environ.get(
@@ -202,7 +232,7 @@ SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = 'strict-origin-when-cross-origin'
 
 # --- LOGGING ---
-# Render captures stdout/stderr; keep application logs there.
+# Render and Vercel capture stdout/stderr; keep application logs there.
 LOGGING = {
     'version': 1,
     'disable_existing_loggers': False,
