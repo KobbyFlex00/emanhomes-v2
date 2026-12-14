@@ -4,6 +4,22 @@ Status: **code prepared, not yet migrated.** Render and its PostgreSQL database 
 until the cutover below is done and verified. Nothing here changes production until DNS
 is switched.
 
+## Current setup (2026-12-14)
+
+- **Neon** project `emanhomes` (`cold-dust-31214851`), AWS London `aws-eu-west-2`, Postgres 17,
+  Free plan. Branches: `main` (future production, empty) and `staging` (empty, for previews).
+  Database `emanhomes`, role `emanhomes_owner`.
+- **Vercel** project `emanhomes` (team "kobbyflex00's projects"), linked to
+  `kobbyflex00/emanhomes-v2`, framework Django, functions in `lhr1`.
+  - Production builds are **switched off** by the project's Ignored Build Step, so pushes to
+    `main` do nothing on Vercel until the cutover. Remove that command at cutover.
+  - Previews have Vercel Authentication on (only signed-in team members can open them).
+  - Preview variables already set: `MIGRATE_ON_BUILD=true`, `SITE_NOINDEX=true`,
+    `EMAIL_SUBJECT_PREFIX`.
+  - **Still to add (Preview):** `DATABASE_URL` (Neon `staging` pooled URL),
+    `DATABASE_URL_UNPOOLED` (Neon `staging` direct URL), `SECRET_KEY`, `CLOUDINARY_URL`, and
+    optionally `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `LEAD_NOTIFICATION_EMAIL`.
+
 ## What changed in the code
 
 | Area | Change |
