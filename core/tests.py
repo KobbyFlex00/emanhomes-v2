@@ -280,9 +280,17 @@ class SeoEndpointTests(TestCase):
 
 
 class BuildCommandTests(TestCase):
-    def test_render_collectstatic_command_runs(self):
+    def test_plain_collectstatic_copies_and_compresses_files(self):
+        # Vercel's Django build runs `collectstatic --noinput` with no extra flags.
+        import tempfile
+        from pathlib import Path
+
         from django.core.management import call_command
-        call_command('collectstatic', interactive=False, dry_run=True, upload_unhashed_files=True, verbosity=0)
+        from django.test import override_settings
+        with tempfile.TemporaryDirectory() as root, override_settings(STATIC_ROOT=root):
+            call_command('collectstatic', interactive=False, verbosity=0)
+            self.assertTrue((Path(root) / 'admin/css/base.css').is_file())
+            self.assertTrue((Path(root) / 'admin/css/base.css.gz').is_file())
 
 
 class DependencyManifestTests(TestCase):

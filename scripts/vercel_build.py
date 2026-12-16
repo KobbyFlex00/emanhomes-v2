@@ -31,7 +31,7 @@ def should_migrate():
 
 
 def main():
-    manage('collectstatic', '--noinput', '--upload-unhashed-files')
+    manage('collectstatic', '--noinput')
 
     if not should_migrate():
         print('Skipping migrations (set MIGRATE_ON_BUILD=true to run them on this build).')

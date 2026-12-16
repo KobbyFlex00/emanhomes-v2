@@ -57,7 +57,6 @@ for _name in ('VERCEL_URL', 'VERCEL_BRANCH_URL', 'VERCEL_PROJECT_PRODUCTION_URL'
         CSRF_TRUSTED_ORIGINS.append(f'https://{_host}')
 
 INSTALLED_APPS = [
-    'cloudinary_storage',
     'django.contrib.admin',
     'django.contrib.auth',
     'cloudinary',
@@ -65,6 +64,10 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    # After staticfiles so Django's own collectstatic runs. Cloudinary's version only
+    # copies files when given --upload-unhashed-files, and Vercel's Django build
+    # runs a plain collectstatic. Cloudinary is used for media only.
+    'cloudinary_storage',
     'django.contrib.humanize',
     'django.contrib.sitemaps',
     'core',
@@ -149,9 +152,6 @@ USE_TZ = True
 STATIC_URL = 'static/'
 STATICFILES_DIRS = [BASE_DIR / 'static']
 STATIC_ROOT = BASE_DIR / 'staticfiles'
-# Not read by Django >= 5.1, but django-cloudinary-storage's collectstatic
-# command (used with --upload-unhashed-files in the build) still requires it.
-STATICFILES_STORAGE = 'whitenoise.storage.CompressedStaticFilesStorage'
 
 # --- MEDIA (Cloudinary) ---
 # Hosted disks are ephemeral (Render) or read-only (Vercel), so hosted environments
