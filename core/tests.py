@@ -293,6 +293,50 @@ class BuildCommandTests(TestCase):
             self.assertTrue((Path(root) / 'admin/css/base.css.gz').is_file())
 
 
+class EnsureSuperuserTests(TestCase):
+    PASSWORD = 'Wn4-staging-harbour-lantern'
+
+    def run_command(self, **env):
+        from io import StringIO
+        from unittest import mock
+
+        from django.core.management import call_command
+        clean = {'DJANGO_SUPERUSER_USERNAME': '', 'DJANGO_SUPERUSER_EMAIL': '', 'DJANGO_SUPERUSER_PASSWORD': ''}
+        clean.update(env)
+        out = StringIO()
+        with mock.patch.dict('os.environ', clean):
+            call_command('ensure_superuser', stdout=out)
+        return out.getvalue()
+
+    def test_does_nothing_without_username(self):
+        from django.contrib.auth import get_user_model
+        self.run_command()
+        self.assertFalse(get_user_model().objects.exists())
+
+    def test_creates_superuser_once(self):
+        from django.contrib.auth import get_user_model
+        output = self.run_command(DJANGO_SUPERUSER_USERNAME='owner', DJANGO_SUPERUSER_EMAIL='owner@example.com',
+                                  DJANGO_SUPERUSER_PASSWORD=self.PASSWORD)
+        user = get_user_model().objects.get(username='owner')
+        self.assertTrue(user.is_superuser and user.is_staff)
+        self.assertTrue(user.check_password(self.PASSWORD))
+        self.assertNotIn(self.PASSWORD, output)
+
+    def test_existing_account_is_not_changed(self):
+        from django.contrib.auth import get_user_model
+        get_user_model().objects.create_user(username='owner', password=self.PASSWORD)
+        self.run_command(DJANGO_SUPERUSER_USERNAME='owner', DJANGO_SUPERUSER_PASSWORD='Another-long-passphrase-9')
+        user = get_user_model().objects.get(username='owner')
+        self.assertTrue(user.check_password(self.PASSWORD))
+        self.assertFalse(user.is_superuser)
+
+    def test_weak_password_is_refused_without_echoing_it(self):
+        from django.core.management.base import CommandError
+        with self.assertRaises(CommandError) as ctx:
+            self.run_command(DJANGO_SUPERUSER_USERNAME='owner', DJANGO_SUPERUSER_PASSWORD='password1')
+        self.assertNotIn('password1', str(ctx.exception))
+
+
 class DependencyManifestTests(TestCase):
     def test_pyproject_dependencies_match_requirements(self):
         import tomllib

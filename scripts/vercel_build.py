@@ -45,6 +45,8 @@ def main():
         env['DATABASE_URL'] = direct_url
     manage('migrate', '--noinput', env=env)
     manage('createcachetable', env=env)
+    # Creates the first admin account from DJANGO_SUPERUSER_* variables, if set.
+    manage('ensure_superuser', env=env)
 
 
 if __name__ == '__main__':

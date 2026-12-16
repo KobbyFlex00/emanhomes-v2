@@ -31,7 +31,7 @@ is switched.
 | Enquiry rate limit | Moved from per-process memory to a database cache table (`django_cache`), so it holds across all serverless instances and gunicorn workers. If the table is missing, enquiries are let through and the error is logged. |
 | Visitor IP | On Vercel, the IP comes from `x-vercel-forwarded-for` / `x-real-ip`. `CF-Connecting-IP` is no longer trusted there, because Vercel does not strip it and a bot could spoof it. |
 | Python | 3.11 → 3.12 (Vercel supports 3.12–3.14). CI and Render follow `.python-version`. |
-| Build | `scripts/vercel_build.py` (run by Vercel via `[tool.vercel.scripts]` in `pyproject.toml`): collectstatic, then `migrate` + `createcachetable` over the **direct** Neon URL. Render's `build.sh` also runs `createcachetable`. |
+| Build | `scripts/vercel_build.py` (run by Vercel via `[tool.vercel.scripts]` in `pyproject.toml`): collectstatic, then `migrate`, `createcachetable` and `ensure_superuser` over the **direct** Neon URL. Render's `build.sh` also runs `createcachetable`. |
 | Region | `vercel.json` pins functions to `lhr1` (London). Create the Neon project in **AWS Europe (London), `aws-eu-west-2`** so the app and database sit together. |
 
 ### When migrations run on Vercel
@@ -53,6 +53,7 @@ is switched.
 | `LEAD_NOTIFICATION_EMAIL`, `ADMIN_EMAILS` | as Render | as Render staging | |
 | `ANALYTICS_MEASUREMENT_ID` | as Render | leave empty | |
 | `EMAIL_SUBJECT_PREFIX` | — | `[EmanHomes staging] ` | |
+| `DJANGO_SUPERUSER_USERNAME`, `DJANGO_SUPERUSER_EMAIL`, `DJANGO_SUPERUSER_PASSWORD` | only for a fresh database | only for a fresh database | Sensitive. A migrating build creates this admin account if it does not exist and never changes an existing one. Delete the variables after the first login |
 | `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS` | leave unset (defaults cover emanhomes.com) | leave unset | Vercel hostnames are added automatically |
 
 Do not set `DEBUG`. Keep every secret in Vercel only, never in the repository.
