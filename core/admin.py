@@ -20,6 +20,9 @@ from .models import (
 
 logger = logging.getLogger(__name__)
 
+# Shrinks photos in the browser before upload: Vercel refuses requests over 4.5 MB.
+IMAGE_UPLOAD_JS = ('js/admin-image-upload.js',)
+
 
 @admin.register(SiteConfiguration)
 class SiteConfigurationAdmin(admin.ModelAdmin):
@@ -71,6 +74,9 @@ class PropertyImageInline(admin.TabularInline):
     fields = ('preview', 'image', 'alt_text', 'caption', 'display_order')
     readonly_fields = ('preview',)
 
+    class Media:
+        js = IMAGE_UPLOAD_JS
+
     @admin.display(description='Preview')
     def preview(self, obj):
         if obj.pk and obj.image:
@@ -104,6 +110,10 @@ class PropertyAdmin(admin.ModelAdmin):
     search_fields = ('reference_number', 'title', 'location', 'description')
     readonly_fields = ('reference_number', 'created_at', 'updated_at')
     inlines = [PropertyImageInline]
+
+    class Media:
+        js = IMAGE_UPLOAD_JS
+
     actions = ('publish', 'unpublish_to_draft', 'archive', 'mark_sold', 'mark_rented')
     fieldsets = (
         ('Listing', {'fields': (
@@ -217,6 +227,10 @@ class ArticleAdmin(admin.ModelAdmin):
     prepopulated_fields = {'slug': ('title',)}
     readonly_fields = ('created_at', 'updated_at')
     actions = ('publish', 'unpublish')
+
+    class Media:
+        js = IMAGE_UPLOAD_JS
+
     fieldsets = (
         (None, {'fields': ('title', 'slug', 'excerpt', 'body')}),
         ('Cover photo', {'fields': ('cover_image', 'cover_alt')}),

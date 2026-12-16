@@ -132,6 +132,10 @@ class ContactWorkflowTests(TestCase):
         self.assertEqual(ContactMessage.objects.get().source, 'website')
 
 
+# Parsed only, never connected to: settings tests run in a subprocess.
+FAKE_DATABASE_URL = 'postgres://user:pw@db.example.com:5432/app'
+
+
 class MediaStorageSettingsTests(TestCase):
     """Settings are evaluated at import, so exercise them in a fresh interpreter."""
 
@@ -139,7 +143,9 @@ class MediaStorageSettingsTests(TestCase):
         import os
         import subprocess
         import sys
-        child_env = {k: v for k, v in os.environ.items() if k not in ('VERCEL', 'VERCEL_ENV', 'VERCEL_URL', 'VERCEL_BRANCH_URL', 'VERCEL_PROJECT_PRODUCTION_URL', 'CLOUDINARY_URL', 'DEBUG')}
+        child_env = {k: v for k, v in os.environ.items() if k not in ('VERCEL', 'VERCEL_ENV', 'VERCEL_URL', 'VERCEL_BRANCH_URL', 'VERCEL_PROJECT_PRODUCTION_URL', 'CLOUDINARY_URL', 'DEBUG', 'DATABASE_URL')}
+        if env.get('VERCEL'):
+            env.setdefault('DATABASE_URL', FAKE_DATABASE_URL)
         child_env.update(SECRET_KEY='test', DJANGO_SETTINGS_MODULE='emanhomes_project.settings', **env)
         return subprocess.run(
             [sys.executable, '-c',
@@ -163,6 +169,12 @@ class MediaStorageSettingsTests(TestCase):
         result = self._load_settings(VERCEL='1')
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('CLOUDINARY_URL must be set on hosted deployments', result.stderr)
+
+    def test_vercel_refuses_to_start_without_a_database(self):
+        # A preview with no DATABASE_URL must not fall back to an empty SQLite file.
+        result = self._load_settings(VERCEL='1', CLOUDINARY_URL='cloudinary://k:s@demo', DATABASE_URL='')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('DATABASE_URL must be set on hosted deployments', result.stderr)
 
     def test_vercel_hostnames_are_allowed(self):
         result = self._load_settings(
@@ -724,6 +736,15 @@ class AdminUploadFailureTests(TestCase):
         page = self.client.get('/admin/core/property/add/')
         self.assertContains(page, 'image storage service rejected the upload')
         self.assertFalse(Property.objects.exists())
+
+    def test_photo_forms_load_the_browser_resize_script(self):
+        # Vercel refuses requests over 4.5 MB, so photo forms shrink images first.
+        admin_user = User.objects.create_superuser('boss', 'boss@example.com', 'pw-12345!x')
+        self.client.force_login(admin_user)
+        for url in ('/admin/core/property/add/', '/admin/core/article/add/'):
+            with self.subTest(url=url):
+                page = self.client.get(url)
+                self.assertContains(page, 'js/admin-image-upload', count=1)
 
 
 # --- Phase 4: enquiry protection ------------------------------------------------------

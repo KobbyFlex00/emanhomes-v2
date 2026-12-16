@@ -113,6 +113,11 @@ if database_url:
     # which cannot hold server-side cursors open across statements.
     if '-pooler' in (DATABASES['default'].get('HOST') or ''):
         DATABASES['default']['DISABLE_SERVER_SIDE_CURSORS'] = True
+elif HOSTED:
+    # Without this, a deployment missing DATABASE_URL (e.g. a preview whose database
+    # variables were removed) starts on an empty throwaway SQLite file: the site looks
+    # up but has no data and no admin accounts. Fail the build instead.
+    raise ImproperlyConfigured('DATABASE_URL must be set on hosted deployments.')
 else:
     DATABASES = {
         'default': {
