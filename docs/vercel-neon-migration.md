@@ -1,13 +1,14 @@
-# Moving hosting from Render to Vercel + Neon
+# Hosting on Vercel + Neon
 
 Status: **going live on Vercel + Neon with a fresh database (2026-12-16).** The Render
-services and database were deleted earlier, so there is no Render data to copy and no Render
-staging service. Vercel previews on the Neon `staging` branch are the staging environment.
+services and database were deleted earlier, so there is no Render data to copy. There is no
+separate staging site: every branch gets a Vercel preview that runs on its own Neon database
+branch, and merging to `main` releases to production.
 
 ## Current setup
 
 - **Neon** project `emanhomes` (`cold-dust-31214851`), AWS London `aws-eu-west-2`, Postgres 17,
-  Free plan. Branches: `main` (production) and `staging` (used by every preview).
+  Free plan. Branches: `main` (production) and `staging` (the preview database, used by every preview).
   Database `emanhomes`, role `emanhomes_owner`.
 - **Vercel** project `emanhomes` (team "kobbyflex00's projects"), linked to
   `kobbyflex00/emanhomes-v2`, framework Django, functions in `lhr1`. Previews have Vercel
@@ -15,7 +16,7 @@ staging service. Vercel previews on the Neon `staging` branch are the staging en
 - **Domains:** `emanhomes.com` (production) and `www.emanhomes.com` (308 redirect to the bare
   domain) are added to the Vercel project. DNS is managed outside Vercel, on the
   `managedns.org` nameservers.
-- **Staging (previews):** migrated, admin account created, smoke-tested.
+- **Previews:** migrated, admin account created, smoke-tested.
 
 ## Going live checklist
 
@@ -39,14 +40,14 @@ Rollback: Vercel Instant Rollback for code; Neon point-in-time restore for data.
 
 | Area | Change |
 |---|---|
-| Platform detection | Settings recognise both `RENDER` and `VERCEL`. DEBUG is refused and `CLOUDINARY_URL` is required on either. |
+| Platform detection | Settings detect Vercel through `VERCEL`. There, DEBUG is refused and `CLOUDINARY_URL` is required. The Render-only code was removed. |
 | Hostnames | Vercel's `VERCEL_URL`, `VERCEL_BRANCH_URL` and `VERCEL_PROJECT_PRODUCTION_URL` are added to `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS`. |
-| Search engines | `*.vercel.app` hosts and every Vercel **preview** deployment are noindex, like `*.onrender.com`. |
+| Search engines | `*.vercel.app` hosts and every Vercel **preview** deployment are noindex. |
 | Database | `conn_health_checks` is on, `DATABASE_CONN_MAX_AGE` is configurable, and Neon's pooled (`-pooler`) endpoint disables server-side cursors (PgBouncer transaction mode). |
 | Enquiry rate limit | Moved from per-process memory to a database cache table (`django_cache`), so it holds across all serverless instances and gunicorn workers. If the table is missing, enquiries are let through and the error is logged. |
 | Visitor IP | On Vercel, the IP comes from `x-vercel-forwarded-for` / `x-real-ip`. `CF-Connecting-IP` is no longer trusted there, because Vercel does not strip it and a bot could spoof it. |
-| Python | 3.11 → 3.12 (Vercel supports 3.12–3.14). CI and Render follow `.python-version`. |
-| Build | `scripts/vercel_build.py` (run by Vercel via `[tool.vercel.scripts]` in `pyproject.toml`): collectstatic, then `migrate`, `createcachetable` and `ensure_superuser` over the **direct** Neon URL. Render's `build.sh` also runs `createcachetable`. |
+| Python | 3.11 → 3.12 (Vercel supports 3.12–3.14). CI follows `.python-version`. |
+| Build | `scripts/vercel_build.py` (run by Vercel via `[tool.vercel.scripts]` in `pyproject.toml`): collectstatic, then `migrate`, `createcachetable` and `ensure_superuser` over the **direct** Neon URL. |
 | Region | `vercel.json` pins functions to `lhr1` (London). Create the Neon project in **AWS Europe (London), `aws-eu-west-2`** so the app and database sit together. |
 
 ### When migrations run on Vercel
@@ -63,11 +64,11 @@ Rollback: Vercel Instant Rollback for code; Neon point-in-time restore for data.
 | `DATABASE_URL` | Neon `main` **pooled** URL | Neon `staging` pooled URL | |
 | `DATABASE_URL_UNPOOLED` | Neon `main` direct URL | Neon `staging` direct URL | Used for migrations |
 | `SECRET_KEY` | new random value | different random value | `python -c "from secrets import token_urlsafe; print(token_urlsafe(64))"` |
-| `CLOUDINARY_URL` | your Cloudinary account | same, or a separate staging account | Uploaded photos are stored in Cloudinary |
+| `CLOUDINARY_URL` | your Cloudinary account | same, or a separate test account | Uploaded photos are stored in Cloudinary |
 | `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` | Gmail address and app password | same | |
 | `LEAD_NOTIFICATION_EMAIL`, `ADMIN_EMAILS` | where enquiries and errors go | same | |
 | `ANALYTICS_MEASUREMENT_ID` | Google Analytics ID | leave empty | |
-| `EMAIL_SUBJECT_PREFIX` | — | `[EmanHomes staging] ` | |
+| `EMAIL_SUBJECT_PREFIX` | — | `[EmanHomes preview] ` | |
 | `DJANGO_SUPERUSER_USERNAME`, `DJANGO_SUPERUSER_EMAIL`, `DJANGO_SUPERUSER_PASSWORD` | only for a fresh database | only for a fresh database | Sensitive. A migrating build creates this admin account if it does not exist and never changes an existing one. Delete the variables after the first login |
 | `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS` | leave unset (defaults cover emanhomes.com) | leave unset | Vercel hostnames are added automatically |
 
@@ -75,10 +76,9 @@ Do not set `DEBUG`. Keep every secret in Vercel only, never in the repository.
 
 ## Clean-up after go-live
 
-- Update `README.md`, `docs/operations.md` and `docs/staging-deployment.md`:
-  Vercel replaces Render, Neon branches replace the staging database, and rollback becomes
-  "Instant Rollback" in Vercel plus Neon's point-in-time restore.
-- Remove `render.staging.yaml`, `build.sh` and the Render-only settings branches.
+- Done: the Render files (`render.staging.yaml`, `build.sh`, `docs/staging-deployment.md`), the
+  Render-only settings and the old `staging` git branch are gone; the README and
+  `docs/operations.md` describe Vercel and Neon.
 - Neon's Free plan suspends idle compute (cold start of a few hundred ms on the first visit
   after idle). For production, consider the Launch plan, which can disable suspension and
   keeps a longer restore window.

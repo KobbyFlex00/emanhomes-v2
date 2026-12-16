@@ -27,7 +27,7 @@ def site_configuration(request):
         'site_config': config,
         'site_url': settings.SITE_URL,
         'google_site_verification': settings.GOOGLE_SITE_VERIFICATION,
-        # Staging, previews and the platforms' own addresses must never be indexed.
+        # Previews and the *.vercel.app addresses must never be indexed.
         'site_noindex': settings.SITE_NOINDEX or host.endswith(settings.NOINDEX_HOST_SUFFIXES),
         'privacy_published': LegalPage.PRIVACY in published_legal,
         'terms_published': LegalPage.TERMS in published_legal,

@@ -16,7 +16,7 @@
 | Database | PostgreSQL via `DATABASE_URL` in production; SQLite locally |
 | Media | Intended: Cloudinary. Actual: local filesystem (see R1) |
 | Static | WhiteNoise `CompressedStaticFilesStorage` |
-| Hosting | Render web service tracking `main`; `render.staging.yaml` Blueprint for staging |
+| Hosting | Render web service tracking `main`; `render.staging.yaml` Blueprint for staging (2026-12: replaced by Vercel + Neon, see below) |
 | Email | Gmail SMTP, credentials from env |
 | Analytics | Optional GA4 via `ANALYTICS_MEASUREMENT_ID`, `data-analytics-event` attributes |
 | CI | GitHub Actions: `check --deploy`, `makemigrations --check`, `test`, `collectstatic` |
@@ -241,6 +241,11 @@ It is still in git history (I have not printed the value). The README already sa
 - Richer filters: location (with suggestions from published listings), currency, min and max price, and 2+/5+ bedroom options. The landing page's own filter is hidden and locked. Active filters show as removable chips with "Clear all". The form keeps the visitor on the current landing page and preserves the sort.
 - Insights: `Article` model (draft, published or archived; scheduled `published_at`; escaped plain-text formatting; cover photo; SEO fields). Pages at `/insights/` and `/insights/<slug>/` with Article JSON-LD. The menu, footer, homepage section and sitemap entries appear only once an article is live. Staff can preview drafts (noindex). Content editors can manage articles.
 - Fixed the invisible footer brand heading and raised the footer section titles to white (dark red on navy was about 2.5:1 contrast).
+
+**2026-12-16: Hosting moved to Vercel + Neon**
+- Render (web service, staging Blueprint and database) was retired. The site runs on Vercel with a Neon PostgreSQL database and starts from a fresh database. Details: `docs/vercel-neon-migration.md`.
+- No separate staging site any more: every branch gets a Vercel preview (login required, noindex) on its own Neon database branch, and merging to `main` releases to production. `render.staging.yaml`, `build.sh`, `docs/staging-deployment.md` and the Render-only settings were removed.
+- The enquiry rate limit now uses a shared database cache, so it holds across serverless instances (closes the "shared cache" item below). Visitor IPs come from Vercel's own headers.
 
 ## 11. Status at 2026-10-16
 

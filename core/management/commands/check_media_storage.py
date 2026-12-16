@@ -1,6 +1,6 @@
 """Verify that media uploads will work, e.g. after changing CLOUDINARY_URL.
 
-Usage (Render Shell):  python manage.py check_media_storage
+Usage:  python manage.py check_media_storage
 """
 import cloudinary
 import cloudinary.api

@@ -27,11 +27,6 @@ def client_ip(request):
             value = request.META.get(header, '').split(',')[0].strip()
             if value:
                 return value
-    else:
-        # Render sits behind Cloudflare, which sets CF-Connecting-IP itself (clients cannot spoof it).
-        cf_ip = request.META.get('HTTP_CF_CONNECTING_IP', '').strip()
-        if cf_ip:
-            return cf_ip
     forwarded = request.META.get('HTTP_X_FORWARDED_FOR', '')
     if forwarded:
         return forwarded.split(',')[0].strip()

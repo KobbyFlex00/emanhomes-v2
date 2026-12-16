@@ -1,6 +1,6 @@
 [project]
 # Vercel installs dependencies from here when pyproject.toml exists, ignoring
-# requirements.txt. Render and CI use requirements.txt. Keep both lists identical
+# requirements.txt. CI and local installs use requirements.txt. Keep both lists identical
 # (core.tests.DependencyManifestTests checks this).
 name = "emanhomes"
 version = "1.0.0"

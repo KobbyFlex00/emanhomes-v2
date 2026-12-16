@@ -8,7 +8,7 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    # Run against PostgreSQL, the same engine as staging and production,
+    # Run against PostgreSQL, the same engine as production (Neon),
     # so migrations are exercised the way they will run on deploy.
     services:
       postgres:

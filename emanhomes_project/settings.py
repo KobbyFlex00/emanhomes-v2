@@ -24,10 +24,9 @@ SECRET_KEY = os.environ.get('SECRET_KEY')
 if not SECRET_KEY:
     raise ImproperlyConfigured('SECRET_KEY must be set in the environment.')
 
-# Hosting platform. Both set these variables in every build and runtime environment.
-ON_RENDER = bool(os.environ.get('RENDER'))
+# Vercel sets VERCEL=1 in every build and runtime environment.
 ON_VERCEL = bool(os.environ.get('VERCEL'))
-HOSTED = ON_RENDER or ON_VERCEL
+HOSTED = ON_VERCEL
 # Vercel: 'production', 'preview' or 'development'.
 VERCEL_ENV = os.environ.get('VERCEL_ENV', '')
 
@@ -44,11 +43,6 @@ CSRF_TRUSTED_ORIGINS = [
         'CSRF_TRUSTED_ORIGINS', 'https://emanhomes.com,https://www.emanhomes.com'
     ).split(',') if origin
 ]
-# Render provides each service's own hostname (e.g. the staging onrender.com URL).
-RENDER_EXTERNAL_HOSTNAME = os.environ.get('RENDER_EXTERNAL_HOSTNAME')
-if RENDER_EXTERNAL_HOSTNAME:
-    ALLOWED_HOSTS.append(RENDER_EXTERNAL_HOSTNAME)
-    CSRF_TRUSTED_ORIGINS.append(f'https://{RENDER_EXTERNAL_HOSTNAME}')
 # Vercel provides the deployment's own *.vercel.app hostnames (no scheme).
 for _name in ('VERCEL_URL', 'VERCEL_BRANCH_URL', 'VERCEL_PROJECT_PRODUCTION_URL'):
     _host = os.environ.get(_name, '').strip()
@@ -129,7 +123,7 @@ else:
 
 # Shared by every web worker and serverless instance, so the enquiry rate limit
 # holds across all of them. Create the table with `manage.py createcachetable`
-# (build.sh and scripts/vercel_build.py do this; tests create it automatically).
+# (scripts/vercel_build.py does this; tests create it automatically).
 CACHES = {
     'default': {
         'BACKEND': 'django.core.cache.backends.db.DatabaseCache',
@@ -154,7 +148,7 @@ STATICFILES_DIRS = [BASE_DIR / 'static']
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 # --- MEDIA (Cloudinary) ---
-# Hosted disks are ephemeral (Render) or read-only (Vercel), so hosted environments
+# Vercel's filesystem is read-only, so hosted environments
 # must store uploads in Cloudinary. Local development and CI fall back to the filesystem.
 cloudinary.config(
     secure=True
@@ -211,9 +205,9 @@ EMAIL_SUBJECT_PREFIX = os.environ.get('EMAIL_SUBJECT_PREFIX', '[EmanHomes] ')
 # Canonical address used for canonical links, share previews and structured data.
 SITE_URL = os.environ.get('SITE_URL', 'https://emanhomes.com').rstrip('/')
 # Ask search engines not to index this deployment. Vercel preview deployments are
-# never indexed, and neither are the platforms' own hostnames (see NOINDEX_HOST_SUFFIXES).
+# never indexed, and neither are the *.vercel.app hostnames (see NOINDEX_HOST_SUFFIXES).
 SITE_NOINDEX = env_bool('SITE_NOINDEX', False) or VERCEL_ENV == 'preview'
-NOINDEX_HOST_SUFFIXES = ('.onrender.com', '.vercel.app')
+NOINDEX_HOST_SUFFIXES = ('.vercel.app',)
 # Google Search Console 'HTML tag' verification: only the content="..." value.
 # Not a secret: Google reads it from the public page. Override with the env var if it changes.
 GOOGLE_SITE_VERIFICATION = os.environ.get(
@@ -232,7 +226,7 @@ SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = 'strict-origin-when-cross-origin'
 
 # --- LOGGING ---
-# Render and Vercel capture stdout/stderr; keep application logs there.
+# Vercel captures stdout/stderr; keep application logs there.
 LOGGING = {
     'version': 1,
     'disable_existing_loggers': False,

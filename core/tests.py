@@ -139,7 +139,7 @@ class MediaStorageSettingsTests(TestCase):
         import os
         import subprocess
         import sys
-        child_env = {k: v for k, v in os.environ.items() if k not in ('RENDER', 'VERCEL', 'VERCEL_ENV', 'VERCEL_URL', 'VERCEL_BRANCH_URL', 'VERCEL_PROJECT_PRODUCTION_URL', 'CLOUDINARY_URL', 'DEBUG')}
+        child_env = {k: v for k, v in os.environ.items() if k not in ('VERCEL', 'VERCEL_ENV', 'VERCEL_URL', 'VERCEL_BRANCH_URL', 'VERCEL_PROJECT_PRODUCTION_URL', 'CLOUDINARY_URL', 'DEBUG')}
         child_env.update(SECRET_KEY='test', DJANGO_SETTINGS_MODULE='emanhomes_project.settings', **env)
         return subprocess.run(
             [sys.executable, '-c',
@@ -158,11 +158,6 @@ class MediaStorageSettingsTests(TestCase):
         result = self._load_settings(CLOUDINARY_URL='cloudinary://key:secret@demo')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('MediaCloudinaryStorage', result.stdout)
-
-    def test_render_refuses_to_start_without_cloudinary(self):
-        result = self._load_settings(RENDER='true')
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('CLOUDINARY_URL must be set on hosted deployments', result.stderr)
 
     def test_vercel_refuses_to_start_without_cloudinary(self):
         result = self._load_settings(VERCEL='1')
@@ -193,11 +188,6 @@ class MediaStorageSettingsTests(TestCase):
         result = self._load_settings(DEBUG='true')
         self.assertTrue(result.stdout.strip().endswith('True False'), result.stdout)
 
-    def test_debug_is_refused_on_render(self):
-        result = self._load_settings(DEBUG='true', RENDER='true', CLOUDINARY_URL='cloudinary://k:s@demo')
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('DEBUG must not be enabled on a hosted deployment', result.stderr)
-
     def test_debug_is_refused_on_vercel(self):
         result = self._load_settings(DEBUG='true', VERCEL='1', CLOUDINARY_URL='cloudinary://k:s@demo')
         self.assertNotEqual(result.returncode, 0)
@@ -208,7 +198,7 @@ class MediaStorageSettingsTests(TestCase):
         import os
         import subprocess
         import sys
-        env = {k: v for k, v in os.environ.items() if k not in ('RENDER', 'VERCEL', 'DEBUG')}
+        env = {k: v for k, v in os.environ.items() if k not in ('VERCEL', 'DEBUG')}
         env.update(SECRET_KEY='test', DJANGO_SETTINGS_MODULE='emanhomes_project.settings', DATABASE_URL=url)
         result = subprocess.run(
             [sys.executable, '-c',
@@ -349,27 +339,6 @@ class DependencyManifestTests(TestCase):
         required = [line.strip() for line in (base / 'requirements.txt').read_text().splitlines()
                     if line.strip() and not line.startswith('#')]
         self.assertEqual(sorted(declared), sorted(required))
-
-
-class RenderHostnameTests(TestCase):
-    def test_render_hostname_is_allowed(self):
-        import os
-        import subprocess
-        import sys
-        env = {k: v for k, v in os.environ.items() if k not in ('RENDER', 'VERCEL', 'CLOUDINARY_URL')}
-        env.update(
-            SECRET_KEY='test', DJANGO_SETTINGS_MODULE='emanhomes_project.settings',
-            RENDER_EXTERNAL_HOSTNAME='eman-homes-staging.onrender.com',
-        )
-        result = subprocess.run(
-            [sys.executable, '-c',
-             'import django; django.setup(); from django.conf import settings; '
-             'print(settings.ALLOWED_HOSTS, settings.CSRF_TRUSTED_ORIGINS)'],
-            env=env, capture_output=True, text=True,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("'eman-homes-staging.onrender.com'", result.stdout)
-        self.assertIn("'https://eman-homes-staging.onrender.com'", result.stdout)
 
 
 @override_settings(SECURE_SSL_REDIRECT=False)
@@ -832,17 +801,15 @@ class EnquiryRateLimitTests(TestCase):
 
     def test_limit_is_per_visitor_ip(self):
         for _ in range(3):
-            self.client.post(reverse('contact'), ENQUIRY, HTTP_CF_CONNECTING_IP='198.51.100.1')
-        response = self.client.post(reverse('contact'), ENQUIRY, HTTP_CF_CONNECTING_IP='198.51.100.2')
+            self.client.post(reverse('contact'), ENQUIRY, HTTP_X_FORWARDED_FOR='198.51.100.1')
+        response = self.client.post(reverse('contact'), ENQUIRY, HTTP_X_FORWARDED_FOR='198.51.100.2')
         self.assertEqual(response.status_code, 302)
 
-    def test_client_ip_prefers_cloudflare_header(self):
+    def test_client_ip_uses_first_forwarded_address_locally(self):
         from django.test import RequestFactory
 
         from .spam import client_ip
         factory = RequestFactory()
-        self.assertEqual(client_ip(factory.get('/', HTTP_CF_CONNECTING_IP='203.0.113.9',
-                                               HTTP_X_FORWARDED_FOR='10.0.0.1')), '203.0.113.9')
         self.assertEqual(client_ip(factory.get('/', HTTP_X_FORWARDED_FOR='203.0.113.7, 10.0.0.1')), '203.0.113.7')
         self.assertEqual(client_ip(factory.get('/')), '127.0.0.1')
 
@@ -1425,14 +1392,6 @@ class SeoAndSharingTests(TestCase):
         self.assertContains(self.client.get('/robots.txt'), 'Allow: /')
 
     @override_settings(ALLOWED_HOSTS=['*'])
-    def test_render_addresses_are_not_indexed(self):
-        host = {'HTTP_HOST': 'eman-homes-staging.onrender.com'}
-        self.assertIn('<meta name="robots" content="noindex, nofollow">', self.head(reverse('home'), **host))
-        robots = self.client.get('/robots.txt', **host)
-        self.assertContains(robots, 'Disallow: /')
-        self.assertNotContains(robots, 'Sitemap:')
-
-    @override_settings(ALLOWED_HOSTS=['*'])
     def test_vercel_addresses_are_not_indexed(self):
         host = {'HTTP_HOST': 'emanhomes-git-staging.vercel.app'}
         self.assertIn('<meta name="robots" content="noindex, nofollow">', self.head(reverse('home'), **host))
@@ -1470,7 +1429,7 @@ class ErrorAlertTests(TestCase):
         import os
         import subprocess
         import sys
-        env = {k: v for k, v in os.environ.items() if k not in ('ADMIN_EMAILS', 'RENDER', 'VERCEL')}
+        env = {k: v for k, v in os.environ.items() if k not in ('ADMIN_EMAILS', 'VERCEL')}
         env.update(SECRET_KEY='test', DJANGO_SETTINGS_MODULE='emanhomes_project.settings',
                    LEAD_NOTIFICATION_EMAIL='leads@example.com')
         result = subprocess.run([sys.executable, '-c', 'import django; django.setup(); from django.conf import '

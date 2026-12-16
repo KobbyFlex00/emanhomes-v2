@@ -36,11 +36,11 @@ The website and property platform for **Eman Homes Limited GH**, based in East L
 ## 🚀 Tech stack
 
 * **Backend:** Python 3.12, Django 5.2 LTS
-* **Database:** PostgreSQL in production and staging; SQLite for local development
+* **Database:** PostgreSQL on Neon (production, plus a separate branch for previews); SQLite for local development
 * **Frontend:** server-rendered Django templates, Bootstrap 5, a little vanilla JavaScript
 * **Static files:** WhiteNoise
-* **Media:** Cloudinary (required on Render)
-* **Hosting:** Render web service and managed PostgreSQL
+* **Media:** Cloudinary (required on Vercel)
+* **Hosting:** Vercel (Python runtime, London region)
 
 ---
 
@@ -105,23 +105,23 @@ git diff --check
 
 | Branch | Deploys to |
 |---|---|
-| `main` | **Production**: Render auto-deploys every push |
-| `staging` | Render staging service (`render.staging.yaml`) |
-| `feature/*`, `hotfix/*` | Nothing. Merge into `staging` first |
+| `main` | **Production**: Vercel deploys every push to emanhomes.com |
+| `feature/*`, `hotfix/*` | A Vercel **preview** for every push (Vercel login required, not indexed) |
 
-Changes go `feature/*` → `staging` → verify on staging → `main`. See [`docs/staging-deployment.md`](docs/staging-deployment.md) for the promotion process. Open risks are tracked in [`docs/architecture-audit.md`](docs/architecture-audit.md).
+Changes go `feature/*` → check the preview → merge to `main`. Previews use their own Neon database branch, never the production database. See [`docs/vercel-neon-migration.md`](docs/vercel-neon-migration.md) for the hosting setup. Open risks are tracked in [`docs/architecture-audit.md`](docs/architecture-audit.md).
 
 ---
 
 ## 🔐 Production configuration
 
-Set these in Render's environment settings. Never commit them.
+Set these in the Vercel project's environment variables (Production). Never commit them.
 
 ```text
 SECRET_KEY=<long-random-production-secret>
 ALLOWED_HOSTS=emanhomes.com,www.emanhomes.com
 CSRF_TRUSTED_ORIGINS=https://emanhomes.com,https://www.emanhomes.com
-DATABASE_URL=<managed-postgresql-url>
+DATABASE_URL=<neon-main-pooled-url>
+DATABASE_URL_UNPOOLED=<neon-main-direct-url>
 CLOUDINARY_URL=<cloudinary-connection-url>
 EMAIL_HOST_PASSWORD=<gmail-app-password-or-smtp-secret>
 LEAD_NOTIFICATION_EMAIL=<inbox-for-new-leads>
@@ -134,20 +134,14 @@ See [`docs/operations.md`](docs/operations.md) for error alerts, uptime monitori
 Safety rails:
 
 * The app will not start without `SECRET_KEY`.
-* On Render, the app will not start without `CLOUDINARY_URL`, so uploads cannot land on the ephemeral disk.
-* On Render, the app will not start with `DEBUG=true`.
+* On Vercel, the app will not start without `CLOUDINARY_URL`, because the server's disk is read-only.
+* On Vercel, the app will not start with `DEBUG=true`.
 
-After setting or changing `CLOUDINARY_URL`, open the service's **Shell** in Render and run `python manage.py check_media_storage`. It confirms that Cloudinary accepts the credentials before staff try to upload images.
+After changing `CLOUDINARY_URL`, upload a test photo in the admin of a preview, or run `python manage.py check_media_storage` with that value set. It confirms that Cloudinary accepts the credentials before staff try to upload images.
 
 Generate a secret key with `python -c "from secrets import token_urlsafe; print(token_urlsafe(64))"`.
 
-Render commands:
-
-```text
-Build:        ./build.sh
-Start:        gunicorn emanhomes_project.wsgi:application
-Health check: /healthz/
-```
+Vercel builds with `scripts/vercel_build.py` (set in `pyproject.toml`): it collects static files and, on production builds, runs `migrate` and `createcachetable` over the direct Neon URL. The health check is `/healthz/`.
 
 ### After each production deploy
 
@@ -155,7 +149,7 @@ Health check: /healthz/
 2. Submit a general enquiry and a property enquiry. Confirm both appear in `/admin/` and in the notification inbox.
 3. Test the WhatsApp and phone buttons on mobile.
 4. Verify that `/sitemap.xml` and `/robots.txt` load.
-5. Back up the database before any migration, and keep the previous deploy available for rollback.
+5. Before a release with a data-changing migration, create a Neon restore point. Vercel keeps previous deployments for Instant Rollback.
 
 ---
 
