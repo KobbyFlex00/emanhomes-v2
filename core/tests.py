@@ -285,6 +285,20 @@ class BuildCommandTests(TestCase):
         call_command('collectstatic', interactive=False, dry_run=True, upload_unhashed_files=True, verbosity=0)
 
 
+class DependencyManifestTests(TestCase):
+    def test_pyproject_dependencies_match_requirements(self):
+        import tomllib
+        from pathlib import Path
+
+        from django.conf import settings
+        base = Path(settings.BASE_DIR)
+        with open(base / 'pyproject.toml', 'rb') as f:
+            declared = tomllib.load(f)['project']['dependencies']
+        required = [line.strip() for line in (base / 'requirements.txt').read_text().splitlines()
+                    if line.strip() and not line.startswith('#')]
+        self.assertEqual(sorted(declared), sorted(required))
+
+
 class RenderHostnameTests(TestCase):
     def test_render_hostname_is_allowed(self):
         import os

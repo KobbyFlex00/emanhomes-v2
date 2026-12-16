@@ -1,3 +1,22 @@
+[project]
+# Vercel installs dependencies from here when pyproject.toml exists, ignoring
+# requirements.txt. Render and CI use requirements.txt. Keep both lists identical
+# (core.tests.DependencyManifestTests checks this).
+name = "emanhomes"
+version = "1.0.0"
+requires-python = ">=3.12"
+dependencies = [
+    "Django==5.2.18",
+    "gunicorn==23.0.0",
+    "whitenoise==6.12.0",
+    "Pillow==12.3.0",
+    "sqlparse==0.6.0",
+    "dj-database-url==3.1.2",
+    "psycopg2-binary==2.9.13",
+    "django-cloudinary-storage==0.3.0",
+    "cloudinary==1.36.0",
+]
+
 [tool.ruff]
 target-version = "py312"
 line-length = 120
@@ -11,3 +30,7 @@ ignore = ["E501"]
 [tool.vercel.scripts]
 # Runs on Vercel after dependencies are installed.
 build = "python scripts/vercel_build.py"
+
+[tool.uv]
+# This is a Django app, not an installable package: install its dependencies only.
+package = false
