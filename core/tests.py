@@ -185,6 +185,9 @@ class MediaStorageSettingsTests(TestCase):
         self.assertIn("'emanhomes-abc123.vercel.app'", result.stdout)
         self.assertIn("'https://emanhomes-abc123.vercel.app'", result.stdout)
         self.assertEqual(result.stdout.count("'emanhomes.com'"), 1)  # already in the defaults; not duplicated
+        # The project's short production alias (e.g. used in links shared on Facebook).
+        self.assertIn("'emanhomes.vercel.app'", result.stdout)
+        self.assertIn("'https://emanhomes.vercel.app'", result.stdout)
         self.assertIn('] False\n', result.stdout)  # production is indexable
 
     def test_vercel_previews_are_noindex(self):

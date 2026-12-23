@@ -43,9 +43,15 @@ CSRF_TRUSTED_ORIGINS = [
         'CSRF_TRUSTED_ORIGINS', 'https://emanhomes.com,https://www.emanhomes.com'
     ).split(',') if origin
 ]
-# Vercel provides the deployment's own *.vercel.app hostnames (no scheme).
-for _name in ('VERCEL_URL', 'VERCEL_BRANCH_URL', 'VERCEL_PROJECT_PRODUCTION_URL'):
-    _host = os.environ.get(_name, '').strip()
+# Vercel provides the deployment's own *.vercel.app hostnames (no scheme). It has no
+# variable for the project's short production alias, so that one is named here
+# (override with VERCEL_PROJECT_ALIAS if the project is renamed).
+_vercel_hosts = [os.environ.get(name, '') for name in (
+    'VERCEL_URL', 'VERCEL_BRANCH_URL', 'VERCEL_PROJECT_PRODUCTION_URL')]
+if ON_VERCEL:
+    _vercel_hosts.append(os.environ.get('VERCEL_PROJECT_ALIAS', 'emanhomes.vercel.app'))
+for _host in _vercel_hosts:
+    _host = _host.strip()
     if _host and _host not in ALLOWED_HOSTS:
         ALLOWED_HOSTS.append(_host)
         CSRF_TRUSTED_ORIGINS.append(f'https://{_host}')
