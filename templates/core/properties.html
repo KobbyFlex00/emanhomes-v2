@@ -116,10 +116,9 @@
                             <iframe loading="lazy" src="{{ property.get_embed_url }}" title="{{ property.title }}" style="width: 100%; height: 100%; border: 0;" allowfullscreen></iframe>
                         </div>
                     {% else %}
-                        <div class="bg-secondary text-white d-flex align-items-center justify-content-center" style="height: 250px;">
-                            <i class="fas fa-image fa-2x opacity-50"></i>
-                        </div>
+                        <div style="height: 250px;">{% include "core/includes/media_fallback.html" %}</div>
                     {% endif %}
+                    {% if property.cover_image_url %}{% include "core/includes/video_chip.html" %}{% endif %}
                     <span class="badge bg-accent position-absolute top-0 start-0 m-3 shadow-sm">{{ property.get_category_display }}</span>
                     <span class="badge position-absolute top-0 end-0 m-3 shadow-sm {% if property.is_closed %}bg-dark{% else %}bg-light text-dark{% endif %}">{{ property.get_status_display }}</span>
                 </div>

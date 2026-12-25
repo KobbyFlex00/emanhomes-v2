@@ -1644,3 +1644,206 @@ class FooterReadabilityTests(TestCase):
         html = self.client.get(reverse('home')).content.decode()
         self.assertIn('<h2 class="h4 fw-bold mb-3 text-white">', html)
         self.assertIn('footer h5.text-accent { color: #fff !important; }', html)
+
+
+def _jpeg_bytes(size=(640, 360), color=(30, 90, 160)):
+    from io import BytesIO
+
+    from PIL import Image
+    buffer = BytesIO()
+    Image.new('RGB', size, color).save(buffer, 'JPEG')
+    return buffer.getvalue()
+
+
+class SocialCoverTests(TestCase):
+    """Cover pictures fetched from a listing's social post link (no real network calls)."""
+
+    def test_platforms_and_ids_are_recognised(self):
+        from . import social_covers as sc
+        self.assertEqual(sc.platform_of('https://youtu.be/abc123XYZ'), 'youtube')
+        self.assertEqual(sc.platform_of('https://www.tiktok.com/@eman/video/7312345678901234567'), 'tiktok')
+        self.assertEqual(sc.platform_of('https://vm.tiktok.com/ZMabc/'), 'tiktok')
+        self.assertEqual(sc.platform_of('https://www.instagram.com/reel/ABC/'), 'instagram')
+        self.assertEqual(sc.platform_of('https://fb.watch/abc/'), 'facebook')
+        self.assertIsNone(sc.platform_of('https://tiktok.com.evil.example/video/1'))
+        self.assertEqual(sc.youtube_video_id('https://www.youtube.com/shorts/abc123XYZ'), 'abc123XYZ')
+        self.assertIsNone(sc.youtube_video_id('https://www.youtube.com/watch?v=../../x'))
+        self.assertEqual(sc.tiktok_video_id('https://www.tiktok.com/@eman/video/7312345678901234567?lang=en'),
+                         '7312345678901234567')
+        self.assertIsNone(sc.tiktok_video_id('https://vm.tiktok.com/ZMabc/'))
+
+    def test_preview_picture_is_read_from_page_tags(self):
+        from .social_covers import og_image_from_html
+        html = ('<html><head><meta name="twitter:image" content="https://cdn.example/t.jpg">'
+                '<meta property="og:image" content="/img/cover.jpg"></head></html>')
+        self.assertEqual(og_image_from_html(html, 'https://www.instagram.com/p/X/'),
+                         'https://www.instagram.com/img/cover.jpg')
+        self.assertIsNone(og_image_from_html('<html></html>', 'https://www.instagram.com/p/X/'))
+
+    def test_private_network_addresses_are_refused(self):
+        from unittest import mock
+
+        from .social_covers import CoverError, _check_public
+        for address in ('127.0.0.1', '10.0.0.5', '169.254.169.254', '::1'):
+            with mock.patch('socket.getaddrinfo', return_value=[(None, None, None, None, (address, 443))]):
+                with self.assertRaises(CoverError, msg=address):
+                    _check_public('https://www.instagram.com/p/X/')
+        with self.assertRaises(CoverError):
+            _check_public('file:///etc/passwd')
+
+    def test_unsupported_sites_are_never_fetched(self):
+        from unittest import mock
+
+        from .social_covers import CoverError, fetch_cover
+        with mock.patch('core.social_covers._download') as download:
+            with self.assertRaises(CoverError):
+                fetch_cover('https://example.com/house.jpg')
+        download.assert_not_called()
+
+    def test_youtube_cover_falls_back_to_the_standard_thumbnail(self):
+        from unittest import mock
+
+        from .social_covers import CoverError, fetch_cover
+        calls = []
+
+        def download(url, limit, **kwargs):
+            calls.append(url)
+            if 'maxresdefault' in url:
+                raise CoverError('404')
+            return _jpeg_bytes((480, 360))
+        with mock.patch('core.social_covers._download', side_effect=download):
+            cover = fetch_cover('https://www.youtube.com/watch?v=abc123XYZ')
+        self.assertEqual(calls, ['https://i.ytimg.com/vi/abc123XYZ/maxresdefault.jpg',
+                                 'https://i.ytimg.com/vi/abc123XYZ/hqdefault.jpg'])
+        self.assertEqual(cover.name, 'youtube-abc123XYZ.jpg')
+        self.assertTrue(cover.read().startswith(b'\xff\xd8'))  # stored as a JPEG
+
+    def test_tiktok_cover_comes_from_oembed(self):
+        import json
+        from unittest import mock
+
+        from .social_covers import fetch_cover
+        link = 'https://www.tiktok.com/@eman/video/7312345678901234567'
+        responses = [json.dumps({'thumbnail_url': 'https://p16.tiktokcdn.com/cover.jpeg'}).encode(),
+                     _jpeg_bytes((720, 1280))]
+        with mock.patch('core.social_covers._download', side_effect=responses) as download:
+            cover = fetch_cover(link)
+        self.assertIn('tiktok.com/oembed?url=', download.call_args_list[0].args[0])
+        self.assertEqual(download.call_args_list[1].args[0], 'https://p16.tiktokcdn.com/cover.jpeg')
+        self.assertEqual(cover.name, 'tiktok-7312345678901234567.jpg')
+
+    def test_tiktok_cover_falls_back_to_the_page_preview(self):
+        import json
+        from unittest import mock
+
+        from .social_covers import CRAWLER_UA, fetch_cover
+        page = '<meta property="og:image" content="https://p16.tiktokcdn.com/page-cover.jpeg">'
+        responses = [json.dumps({'type': 'video'}).encode(), page.encode(), _jpeg_bytes((720, 1280))]
+        with mock.patch('core.social_covers._download', side_effect=responses) as download:
+            fetch_cover('https://vm.tiktok.com/ZMabc/')
+        self.assertEqual(download.call_args_list[1].kwargs['user_agent'], CRAWLER_UA)
+        self.assertEqual(download.call_args_list[2].args[0], 'https://p16.tiktokcdn.com/page-cover.jpeg')
+
+    def test_tiny_or_broken_pictures_are_rejected(self):
+        from unittest import mock
+
+        from .social_covers import CoverError, fetch_cover
+        for data in (_jpeg_bytes((64, 64)), b'not an image'):
+            with mock.patch('core.social_covers._download', return_value=data):
+                with self.assertRaises(CoverError):
+                    fetch_cover('https://youtu.be/abc123XYZ')
+
+    def test_tiktok_and_facebook_links_are_accepted_and_linked_not_embedded(self):
+        listing = Property(title='X', category='land', location='X', description='X', price=1)
+        for url in ('https://www.tiktok.com/@eman/video/7312345678901234567', 'https://vm.tiktok.com/ZMabc/',
+                    'https://www.facebook.com/emanhomes/videos/123/'):
+            listing.video_url = url
+            listing.full_clean()
+            self.assertIsNone(listing.get_embed_url())
+        listing.video_url = 'https://www.instagram.com/reel/ABC/'
+        self.assertTrue(listing.embed_is_portrait)
+
+    @override_settings(SECURE_SSL_REDIRECT=False)
+    def test_listing_page_links_to_the_tiktok_post(self):
+        listing = make_property(title='TikTok plot', main_image='properties/tiktok-1.jpg',
+                                video_url='https://www.tiktok.com/@eman/video/7312345678901234567')
+        response = self.client.get(reverse('property_detail', args=[listing.slug]))
+        self.assertContains(response, 'href="https://www.tiktok.com/@eman/video/7312345678901234567"')
+        self.assertContains(response, 'Watch the video on TikTok')
+        self.assertContains(response, '/media/properties/tiktok-1.jpg')
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class SocialCoverAdminTests(TestCase):
+    def setUp(self):
+        import tempfile
+        self.media = tempfile.mkdtemp()
+        self.override = override_settings(MEDIA_ROOT=self.media)
+        self.override.enable()
+        self.client.force_login(User.objects.create_superuser('boss', 'boss@example.com', 'pw-12345!x'))
+
+    def tearDown(self):
+        import shutil
+        self.override.disable()
+        shutil.rmtree(self.media, ignore_errors=True)
+
+    def post_listing(self, video_url):
+        return self.client.post('/admin/core/property/add/', {
+            'title': 'Posted on TikTok', 'slug': '', 'category': 'land', 'status': 'for_sale',
+            'publication_status': 'published', 'currency': 'GHS', 'price': '1000', 'location': 'Aburi',
+            'description': 'Plot', 'bedrooms': '0', 'bathrooms': '0', 'property_size_unit': 'plots',
+            'amenities': '', 'video_url': video_url, 'seo_title': '', 'seo_description': '',
+            'gallery-TOTAL_FORMS': '0', 'gallery-INITIAL_FORMS': '0',
+            'gallery-MIN_NUM_FORMS': '0', 'gallery-MAX_NUM_FORMS': '1000',
+        }, follow=True)
+
+    def test_cover_from_the_post_becomes_the_main_image(self):
+        from unittest import mock
+
+        from django.core.files.base import ContentFile
+        with mock.patch('core.admin.fetch_cover', return_value=ContentFile(_jpeg_bytes(), name='tiktok-1.jpg')):
+            response = self.post_listing('https://www.tiktok.com/@eman/video/7312345678901234567')
+        listing = Property.objects.get(title='Posted on TikTok')
+        self.assertTrue(listing.main_image.name.startswith('properties/tiktok-1'))
+        self.assertContains(response, 'the cover picture from the post link is now the main image')
+        # The listing now has a picture, so the homepage carousel shows it.
+        self.assertIn(listing.pk, [slide['property'].pk for slide in self.client.get(reverse('home')).context['hero_slides']])
+
+    def test_a_failed_fetch_still_saves_the_listing_with_a_warning(self):
+        from unittest import mock
+
+        from .social_covers import CoverError
+        with mock.patch('core.admin.fetch_cover', side_effect=CoverError('The site could not be reached.')):
+            response = self.post_listing('https://www.instagram.com/reel/ABC123/')
+        listing = Property.objects.get(title='Posted on TikTok')
+        self.assertFalse(listing.main_image)
+        self.assertContains(response, 'no cover picture was added from the post link. The site could not be reached.')
+        # Without any picture the cards show the branded stand-in pointing to the video.
+        self.assertContains(self.client.get(reverse('home')), 'Video tour available')
+
+    def test_bulk_action_only_fills_missing_main_images(self):
+        from unittest import mock
+
+        from django.core.files.base import ContentFile
+        empty = make_property(title='No photo')
+        with_photo = make_property(title='Has photo', main_image='properties/keep.jpg')
+        with mock.patch('core.admin.fetch_cover',
+                        side_effect=lambda link: ContentFile(_jpeg_bytes(), name='instagram-post.jpg')) as fetch:
+            self.client.post('/admin/core/property/', {
+                'action': 'fetch_missing_covers', '_selected_action': [empty.pk, with_photo.pk]}, follow=True)
+        self.assertEqual(fetch.call_count, 1)
+        empty.refresh_from_db()
+        with_photo.refresh_from_db()
+        self.assertTrue(empty.main_image.name.startswith('properties/instagram-post'))
+        self.assertEqual(with_photo.main_image.name, 'properties/keep.jpg')
+
+
+class ListingCarouselTests(TestCase):
+    @override_settings(SECURE_SSL_REDIRECT=False)
+    def test_listing_carousel_moves_by_itself(self):
+        make_property(title='Carousel listing', main_image='properties/a.jpg')
+        response = self.client.get(reverse('home'))
+        self.assertContains(response, 'data-carousel data-autoplay="4500"')
+        js = (Path(settings.BASE_DIR) / 'static/js/eman-interactions.js').read_text(encoding='utf-8')
+        self.assertIn('function setupAutoplay', js)
+        self.assertIn('reducedMotion', js.split('function setupAutoplay')[1].split('\n')[2])

@@ -26,7 +26,15 @@ html { scroll-behavior: smooth; }
 .edge-hero__content { position: relative; z-index: 1; width: 100%; padding-top: 2rem; padding-bottom: 5.5rem; }
 .hero-progress { position: absolute; bottom: 2.2rem; right: 0; z-index: 2; display: flex; gap: .55rem; }
 .hero-progress button { width: 42px; height: 4px; padding: 0; border: 0; background: rgba(255,255,255,.4); transition: background .3s, width .3s; }
-.hero-progress button.is-active { width: 72px; background: var(--accent); }
+.hero-progress button { position: relative; overflow: hidden; }
+.hero-progress button.is-active { width: 72px; background: rgba(255,255,255,.4); }
+/* The active dash fills up over the slide's display time, so visitors can see the next one coming. */
+.hero-progress button.is-active::after {
+    content: ""; position: absolute; inset: 0; background: var(--accent); transform-origin: left;
+    animation: hero-fill var(--hero-interval, 45000ms) linear forwards;
+}
+.edge-hero--paused .hero-progress button.is-active::after { animation-play-state: paused; }
+@keyframes hero-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 /* Spinning "Visit our Linktree" badge: bold white text set on a circle, brand red disc. */
 .hero-orbit {
     position: absolute; right: 9%; bottom: 16%; z-index: 3; width: 156px; height: 156px;
@@ -67,6 +75,31 @@ html { scroll-behavior: smooth; }
 .carousel-control:hover { border-color: var(--secondary); color: var(--secondary); transform: translateY(-2px); }
 .carousel-control:disabled { opacity: .35; cursor: not-allowed; transform: none; }
 .category-carousel .category-tile { min-height: 210px; }
+/* Branded stand-in when a listing has no picture yet. */
+.media-fallback {
+    height: 100%; min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .6rem;
+    color: #fff; text-align: center; background: radial-gradient(circle at 30% 20%, rgba(228,0,33,.35), transparent 55%), linear-gradient(135deg, #00183A, #0A2C5E);
+}
+.media-fallback__icon { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: rgba(255,255,255,.12); font-size: 1.8rem; }
+.media-fallback__text { font-size: .8rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; opacity: .85; }
+.video-chip {
+    position: absolute; left: 14px; bottom: 14px; z-index: 1; padding: .3rem .65rem; border-radius: 50px; font-size: .7rem; font-weight: 700;
+    color: #fff; background: rgba(0,24,58,.78); backdrop-filter: blur(4px);
+}
+/* A listing's cover from a TikTok or Facebook post opens the post when tapped. */
+.video-poster { position: relative; display: block; }
+.video-poster__play {
+    position: absolute; top: 50%; left: 50%; width: 76px; height: 76px; margin: -38px 0 0 -38px; display: grid; place-items: center;
+    border-radius: 50%; background: rgba(228,0,33,.92); color: #fff; font-size: 1.6rem; padding-left: 5px;
+    box-shadow: 0 0 0 10px rgba(255,255,255,.25); transition: transform .25s ease, box-shadow .25s ease;
+}
+.video-poster:hover .video-poster__play, .video-poster:focus-visible .video-poster__play { transform: scale(1.08); box-shadow: 0 0 0 16px rgba(255,255,255,.3); }
+/* Tall Instagram players sit on a blurred copy of the cover instead of black bars. */
+.portrait-embed { position: relative; display: flex; justify-content: center; padding: 1.25rem 0; background: #00183A; overflow: hidden; }
+.portrait-embed::before { content: ""; position: absolute; inset: -30px; background: var(--cover, none) center / cover; filter: blur(24px) brightness(.55); }
+.portrait-embed .portrait-embed__frame { position: relative; width: min(340px, 92%); --bs-aspect-ratio: 177.78%; border-radius: 12px; overflow: hidden; box-shadow: 0 20px 45px rgba(0,0,0,.35); }
+/* Auto-advancing listing carousel: the controls show it is paused while the visitor is looking. */
+.carousel-shell[data-autoplay] .carousel-track { scroll-behavior: smooth; }
 /* Only hide for the reveal animation when JavaScript is running to show it again. */
 .js .reveal-on-scroll { opacity: 0; transform: translateY(24px); transition: opacity .7s var(--motion-ease), transform .7s var(--motion-ease); }
 .js .reveal-on-scroll.is-visible { opacity: 1; transform: none; }

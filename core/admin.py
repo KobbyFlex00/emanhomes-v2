@@ -3,6 +3,7 @@ import logging
 import cloudinary.exceptions
 from django.contrib import admin, messages
 from django.core.exceptions import ValidationError
+from django.db.models import Q
 from django.forms.models import BaseInlineFormSet
 from django.http import HttpResponseRedirect
 from django.utils.html import format_html
@@ -17,6 +18,7 @@ from .models import (
     SiteConfiguration,
     TeamMember,
 )
+from .social_covers import CoverError, fetch_cover
 
 logger = logging.getLogger(__name__)
 
@@ -108,13 +110,13 @@ class PropertyAdmin(admin.ModelAdmin):
     list_editable = ('status', 'publication_status', 'is_featured')
     list_filter = ('publication_status', 'status', 'category', 'is_featured', 'currency')
     search_fields = ('reference_number', 'title', 'location', 'description')
-    readonly_fields = ('reference_number', 'created_at', 'updated_at')
+    readonly_fields = ('reference_number', 'cover_preview', 'created_at', 'updated_at')
     inlines = [PropertyImageInline]
 
     class Media:
         js = IMAGE_UPLOAD_JS
 
-    actions = ('publish', 'unpublish_to_draft', 'archive', 'mark_sold', 'mark_rented')
+    actions = ('publish', 'unpublish_to_draft', 'archive', 'mark_sold', 'mark_rented', 'fetch_missing_covers')
     fieldsets = (
         ('Listing', {'fields': (
             'title', 'slug', 'reference_number', 'category', 'status', 'publication_status', 'is_featured',
@@ -124,7 +126,12 @@ class PropertyAdmin(admin.ModelAdmin):
             'location', 'description', 'bedrooms', 'bathrooms',
             'property_size', 'property_size_unit', 'amenities',
         )}),
-        ('Media', {'fields': ('main_image', 'video_url')}),
+        ('Media', {
+            'fields': ('main_image', 'video_url', 'cover_preview'),
+            'description': 'No photos yet? Paste the YouTube, TikTok, Instagram or Facebook post link and '
+                           'leave the main image empty: the post\'s cover picture is saved as the main image. '
+                           'To fetch it again from a new link, tick "Clear" on the main image and save.',
+        }),
         ('Search engines', {'classes': ('collapse',), 'fields': ('seo_title', 'seo_description')}),
         ('History', {'fields': ('created_at', 'updated_at')}),
     )
@@ -132,6 +139,39 @@ class PropertyAdmin(admin.ModelAdmin):
     @admin.display(description='Price', ordering='price')
     def price_display(self, obj):
         return obj.price_display
+
+    @admin.display(description='Current cover')
+    def cover_preview(self, obj):
+        url = obj.cover_image_url if obj and obj.pk else None
+        if not url:
+            return 'No picture yet.'
+        return format_html('<img src="{}" alt="" style="max-width:320px;max-height:200px;border-radius:6px">', url)
+
+    def get_form(self, request, obj=None, **kwargs):
+        kwargs.setdefault('help_texts', {})['video_url'] = (
+            'Link to the post on YouTube, TikTok, Instagram or Facebook. YouTube and Instagram videos play '
+            'on the listing page; TikTok and Facebook posts show their cover with a link to the post.'
+        )
+        return super().get_form(request, obj, **kwargs)
+
+    def save_model(self, request, obj, form, change):
+        if obj.video_url and not obj.main_image:
+            self._attach_cover(request, obj)
+        super().save_model(request, obj, form, change)
+
+    def _attach_cover(self, request, obj):
+        """Fill an empty main image from the post link. Returns True when a cover was saved."""
+        try:
+            cover = fetch_cover(obj.video_url)
+        except CoverError as error:
+            self.message_user(
+                request, f'"{obj.title}": no cover picture was added from the post link. {error}', messages.WARNING,
+            )
+            return False
+        obj.main_image.save(cover.name, cover, save=False)
+        self.message_user(request, f'"{obj.title}": the cover picture from the post link is now the main image.',
+                          messages.SUCCESS)
+        return True
 
     def _bulk_update(self, request, queryset, message, **changes):
         # Save each object so updated_at changes.
@@ -160,6 +200,21 @@ class PropertyAdmin(admin.ModelAdmin):
     @admin.action(description='Mark selected listings as Rented')
     def mark_rented(self, request, queryset):
         self._bulk_update(request, queryset, 'marked as rented', status='rented')
+
+    @admin.action(description='Add missing main images from post links')
+    def fetch_missing_covers(self, request, queryset):
+        # Listings that already have a main image are never changed.
+        missing = queryset.exclude(video_url__isnull=True).exclude(video_url='').filter(
+            Q(main_image='') | Q(main_image__isnull=True))
+        missing = list(missing)
+        added = 0
+        for obj in missing:
+            if self._attach_cover(request, obj):
+                obj.save(update_fields=['main_image', 'updated_at'])
+                added += 1
+        skipped = queryset.count() - len(missing)
+        note = f' {skipped} listing(s) skipped: they already have a main image or no post link.' if skipped else ''
+        self.message_user(request, f'{added} cover picture(s) added.{note}', messages.INFO)
 
 
 @admin.register(ContactMessage)

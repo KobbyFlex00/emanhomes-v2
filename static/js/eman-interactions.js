@@ -9,8 +9,12 @@
         var captions = Array.prototype.slice.call(hero.querySelectorAll('[data-hero-caption]'));
         var interval = Number(hero.dataset.interval) || 45000;
         if (slides.length < 2) return;
+        hero.style.setProperty('--hero-interval', interval + 'ms');
         var current = 0;
-        var timer;
+        var timer = null;
+        var startedAt = 0;
+        var remaining = interval;
+        var paused = false;
 
         function show(index) {
             current = (index + slides.length) % slides.length;
@@ -27,19 +31,41 @@
                 else { caption.setAttribute('tabindex', '-1'); caption.setAttribute('aria-hidden', 'true'); }
             });
         }
-        function restart() {
-            window.clearInterval(timer);
-            if (!reducedMotion) timer = window.setInterval(function () { show(current + 1); }, interval);
+        function schedule(delay) {
+            window.clearTimeout(timer);
+            if (reducedMotion || paused) return;
+            startedAt = Date.now();
+            remaining = delay;
+            timer = window.setTimeout(function () { show(current + 1); schedule(interval); }, delay);
         }
-        dots.forEach(function (dot, i) { dot.addEventListener('click', function () { show(i); restart(); }); });
-        hero.addEventListener('mouseenter', function () { window.clearInterval(timer); });
-        hero.addEventListener('mouseleave', restart);
+        function go(index) {
+            // The new slide's dash starts filling from empty; restart the clock to match.
+            show(index);
+            schedule(interval);
+        }
+        function pause() {
+            if (paused) return;
+            paused = true;
+            hero.classList.add('edge-hero--paused');
+            window.clearTimeout(timer);
+            remaining = Math.max(remaining - (Date.now() - startedAt), 0);
+        }
+        function resume() {
+            if (!paused) return;
+            paused = false;
+            hero.classList.remove('edge-hero--paused');
+            schedule(remaining);
+        }
+        dots.forEach(function (dot, i) { dot.addEventListener('click', function () { go(i); }); });
+        hero.addEventListener('mouseenter', pause);
+        hero.addEventListener('mouseleave', resume);
+        document.addEventListener('visibilitychange', function () { if (document.hidden) pause(); else resume(); });
         hero.addEventListener('keydown', function (event) {
-            if (event.key === 'ArrowRight') { show(current + 1); restart(); }
-            if (event.key === 'ArrowLeft') { show(current - 1); restart(); }
+            if (event.key === 'ArrowRight') go(current + 1);
+            if (event.key === 'ArrowLeft') go(current - 1);
         });
         show(0);
-        restart();
+        schedule(interval);
     }
 
     function setupCarousels() {
@@ -49,16 +75,57 @@
             var next = shell.querySelector('[data-carousel-next]');
             if (!track || !previous || !next) return;
             function distance() { return Math.max(track.clientWidth * .82, 280); }
+            function atEnd() { return track.scrollLeft + track.clientWidth >= track.scrollWidth - 4; }
             function update() {
                 previous.disabled = track.scrollLeft <= 4;
-                next.disabled = track.scrollLeft + track.clientWidth >= track.scrollWidth - 4;
+                next.disabled = atEnd();
             }
             previous.addEventListener('click', function () { track.scrollBy({ left: -distance(), behavior: 'smooth' }); });
             next.addEventListener('click', function () { track.scrollBy({ left: distance(), behavior: 'smooth' }); });
             track.addEventListener('scroll', update, { passive: true });
             window.addEventListener('resize', update);
             update();
+            setupAutoplay(shell, track);
         });
+    }
+
+    // Listing carousels marked data-autoplay="ms" glide one card at a time and loop back
+    // to the start. They stop while the visitor hovers, focuses, touches or scrolls
+    // them away, and never move for visitors who ask for reduced motion.
+    function setupAutoplay(shell, track) {
+        var delay = Number(shell.dataset.autoplay);
+        if (!delay || reducedMotion || track.children.length < 2) return;
+        var holds = { hover: false, focus: false, touch: false, offscreen: false, hidden: false };
+        var touchTimer;
+        function held() { return Object.keys(holds).some(function (key) { return holds[key]; }); }
+        function step() {
+            if (held() || track.scrollWidth <= track.clientWidth + 4) return;
+            if (track.scrollLeft + track.clientWidth >= track.scrollWidth - 4) {
+                track.scrollTo({ left: 0, behavior: 'smooth' });
+                return;
+            }
+            var card = track.children[0];
+            var gap = parseFloat(window.getComputedStyle(track).columnGap) || 0;
+            track.scrollBy({ left: card.getBoundingClientRect().width + gap, behavior: 'smooth' });
+        }
+        window.setInterval(step, delay);
+        shell.addEventListener('mouseenter', function () { holds.hover = true; });
+        shell.addEventListener('mouseleave', function () { holds.hover = false; });
+        shell.addEventListener('focusin', function () { holds.focus = true; });
+        shell.addEventListener('focusout', function () { holds.focus = false; });
+        track.addEventListener('touchstart', function () {
+            holds.touch = true;
+            window.clearTimeout(touchTimer);
+        }, { passive: true });
+        track.addEventListener('touchend', function () {
+            touchTimer = window.setTimeout(function () { holds.touch = false; }, delay * 2);
+        }, { passive: true });
+        document.addEventListener('visibilitychange', function () { holds.hidden = document.hidden; });
+        if ('IntersectionObserver' in window) {
+            new IntersectionObserver(function (entries) {
+                holds.offscreen = !entries[0].isIntersecting;
+            }, { threshold: .25 }).observe(shell);
+        }
     }
 
     function setupReveals() {

@@ -56,13 +56,24 @@
             {% with photos=property.photos %}
             <div class="position-relative mb-4 rounded overflow-hidden shadow-sm">
                 {% if property.get_embed_url %}
+                    {% if property.embed_is_portrait %}
+                    <div class="portrait-embed"{% if property.cover_image_url %} style="--cover: url('{{ property.cover_image_url|resized:800 }}')"{% endif %}>
+                        <div class="ratio portrait-embed__frame">
+                            <iframe loading="lazy" src="{{ property.get_embed_url }}" title="Video of {{ property.title }}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen style="border:0;"></iframe>
+                        </div>
+                    </div>
+                    {% else %}
                     <div class="ratio ratio-16x9">
                         <iframe loading="lazy" src="{{ property.get_embed_url }}" title="Video of {{ property.title }}" allowfullscreen style="border:0;"></iframe>
                     </div>
+                    {% endif %}
                 {% elif property.cover_image_url %}
-                    {% responsive_srcset property.cover_image_url as photo_srcset %}<img src="{{ property.cover_image_url|resized:1200 }}"{% if photo_srcset %} srcset="{{ photo_srcset }}" sizes="(max-width: 991px) 100vw, 860px"{% endif %} class="img-fluid w-100" style="max-height: 500px; object-fit: cover;" alt="{{ property.title }}">
+                    {% responsive_srcset property.cover_image_url as photo_srcset %}
+                    {% if property.video_url %}<a class="video-poster" href="{{ property.video_url }}" target="_blank" rel="noopener" data-analytics-event="video_link_click" aria-label="Watch the video of {{ property.title }}{% if property.video_platform_label %} on {{ property.video_platform_label }}{% endif %} (opens in a new tab)">{% endif %}
+                    <img src="{{ property.cover_image_url|resized:1200 }}"{% if photo_srcset %} srcset="{{ photo_srcset }}" sizes="(max-width: 991px) 100vw, 860px"{% endif %} class="img-fluid w-100" style="max-height: 500px; object-fit: cover;" alt="{{ property.title }}">
+                    {% if property.video_url %}<span class="video-poster__play" aria-hidden="true"><i class="fas fa-play"></i></span></a>{% endif %}
                 {% else %}
-                    <div class="bg-secondary text-white d-flex align-items-center justify-content-center" style="height: 400px;">No Image Available</div>
+                    <div style="height: 400px;">{% include "core/includes/media_fallback.html" %}</div>
                 {% endif %}
                 
                 <span class="badge position-absolute top-0 start-0 m-4 py-2 px-3 fs-6 shadow
@@ -72,6 +83,11 @@
                     {{ property.get_status_display }}
                 </span>
             </div>
+            {% if property.video_url and not property.get_embed_url %}
+            <a class="btn btn-outline-dark rounded-pill mb-4" href="{{ property.video_url }}" target="_blank" rel="noopener" data-analytics-event="video_link_click">
+                <i class="{% if property.video_platform %}fa-brands fa-{{ property.video_platform }}{% else %}fas fa-play{% endif %} me-2" aria-hidden="true"></i>Watch the video{% if property.video_platform_label %} on {{ property.video_platform_label }}{% endif %} <span class="visually-hidden">(opens in a new tab)</span>
+            </a>
+            {% endif %}
             {% if photos %}
             <div class="row g-2 mb-4">
                 {% for gallery_image in photos %}

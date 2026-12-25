@@ -1,0 +1,5 @@
+{# Shown in place of a listing photo when there is none yet. Points to the video when the listing has a post link. #}
+<div class="media-fallback{% if compact %} media-fallback--compact{% endif %}">
+    <span class="media-fallback__icon" aria-hidden="true">{% if property.video_platform %}<i class="fa-brands fa-{{ property.video_platform }}"></i>{% else %}<i class="fas fa-house"></i>{% endif %}</span>
+    <span class="media-fallback__text">{% if property.video_platform %}Video tour available{% else %}Photos coming soon{% endif %}</span>
+</div>

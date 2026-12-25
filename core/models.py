@@ -8,8 +8,7 @@ from django.db.models.functions import Now
 from django.template.defaultfilters import floatformat
 from django.utils.text import slugify
 
-YOUTUBE_HOSTS = {'youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be'}
-INSTAGRAM_HOSTS = {'instagram.com', 'www.instagram.com'}
+from .social_covers import INSTAGRAM_HOSTS, YOUTUBE_HOSTS, platform_of
 
 
 # --- Site Configuration ---
@@ -191,8 +190,11 @@ class Property(models.Model):
         # where gallery photos added on the same page can count.
         if self.price is not None and self.price < 0:
             raise ValidationError({'price': "Price cannot be negative."})
-        if self.video_url and not self.get_embed_url():
-            raise ValidationError({'video_url': "Use a YouTube video or an Instagram post/reel link."})
+        # TikTok and Facebook posts are not embedded (TikTok's player only shows a "watch
+        # on TikTok" screen), but their cover is fetched and the listing page links to the post.
+        if self.video_url and not (self.get_embed_url() or self.video_platform in ('tiktok', 'facebook')):
+            raise ValidationError({'video_url': "Use a YouTube video, a TikTok video, an Instagram post/reel "
+                                                "or a Facebook post link."})
 
     @property
     def photos(self):
@@ -247,7 +249,23 @@ class Property(models.Model):
         if host in INSTAGRAM_HOSTS and len(parts) >= 2 and parts[0] in ('p', 'reel', 'tv'):
             return f"https://www.instagram.com/{parts[0]}/{parts[1]}/embed"
 
+
         return None
+
+    @property
+    def video_platform(self):
+        """'youtube', 'tiktok', 'instagram', 'facebook' or None, for the "watch on" labels."""
+        return platform_of(self.video_url) if self.video_url else None
+
+    @property
+    def video_platform_label(self):
+        return {'youtube': 'YouTube', 'tiktok': 'TikTok', 'instagram': 'Instagram',
+                'facebook': 'Facebook'}.get(self.video_platform, '')
+
+    @property
+    def embed_is_portrait(self):
+        """TikTok and Instagram embeds are tall; YouTube is widescreen."""
+        return self.video_platform == 'instagram' and bool(self.get_embed_url())
 
     def __str__(self):
         return self.title
