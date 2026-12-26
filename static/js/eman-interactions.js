@@ -7,7 +7,7 @@
         var slides = Array.prototype.slice.call(hero.querySelectorAll('.edge-hero__slide'));
         var dots = Array.prototype.slice.call(hero.querySelectorAll('[data-hero-slide]'));
         var captions = Array.prototype.slice.call(hero.querySelectorAll('[data-hero-caption]'));
-        var interval = Number(hero.dataset.interval) || 45000;
+        var interval = Number(hero.dataset.interval) || 15000;
         if (slides.length < 2) return;
         hero.style.setProperty('--hero-interval', interval + 'ms');
         var current = 0;

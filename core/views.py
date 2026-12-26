@@ -138,7 +138,7 @@ def home(request):
     }
     return render(request, 'core/home.html', context)
 
-HERO_SLIDE_LIMIT = 8
+HERO_SLIDE_LIMIT = 12
 
 
 def hero_slides():

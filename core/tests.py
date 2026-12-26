@@ -1142,8 +1142,8 @@ class HeroCarouselTests(TestCase):
         self.assertEqual(self.client.get(reverse('home')).context['hero_slides'][0]['image_url'],
                          '/media/properties/gallery/g1.jpg')
 
-    def test_slides_change_every_45_seconds_without_navy_tint(self):
-        self.assertContains(self.client.get(reverse('home')), 'data-interval="45000"')
+    def test_slides_change_every_15_seconds_without_navy_tint(self):
+        self.assertContains(self.client.get(reverse('home')), 'data-interval="15000"')
         css = (Path(settings.BASE_DIR) / 'static/css/eman-interactions.css').read_text(encoding='utf-8')
         overlay = next(line for line in css.splitlines() if line.startswith('.edge-hero__slide::after'))
         self.assertNotIn('7,29,56', overlay)  # the navy tint
@@ -1168,7 +1168,7 @@ class HeroCarouselReviewTests(TestCase):
         from .models import PropertyImage
         real = make_property(title='Older listing with real photo', main_image='properties/real.jpg')
         Property.objects.filter(pk=real.pk).update(created_at=timezone.now() - timedelta(days=30))
-        for n in range(8):
+        for n in range(12):
             empty = make_property(title=f'Empty gallery row {n}')
             PropertyImage.objects.create(property=empty, image='')
         slides = self.client.get(reverse('home')).context['hero_slides']
@@ -1189,10 +1189,10 @@ class HeroCarouselReviewTests(TestCase):
 
     def test_ties_are_ordered_consistently(self):
         stamp = timezone.now()
-        listings = [make_property(title=f'Tied {n}', main_image=f'properties/t{n}.jpg') for n in range(10)]
+        listings = [make_property(title=f'Tied {n}', main_image=f'properties/t{n}.jpg') for n in range(14)]
         Property.objects.filter(pk__in=[p.pk for p in listings]).update(created_at=stamp)
         from .views import hero_slides
-        self.assertEqual([s['property'].pk for s in hero_slides()], sorted(p.pk for p in listings)[:8])
+        self.assertEqual([s['property'].pk for s in hero_slides()], sorted(p.pk for p in listings)[:12])
 
 
 @override_settings(SECURE_SSL_REDIRECT=False)

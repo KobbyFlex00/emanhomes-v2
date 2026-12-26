@@ -10,7 +10,7 @@
 {% endblock %}
 
 {% block content %}
-<section class="edge-hero edge-hero--carousel{% if not hero_slides %} edge-hero--no-photos{% endif %}" data-hero-carousel data-interval="45000" tabindex="0" aria-roledescription="carousel" aria-label="Current EmanHomes listings">
+<section class="edge-hero edge-hero--carousel{% if not hero_slides %} edge-hero--no-photos{% endif %}" data-hero-carousel data-interval="15000" tabindex="0" aria-roledescription="carousel" aria-label="Current EmanHomes listings">
     {% for slide in hero_slides %}<div class="edge-hero__slide{% if forloop.first %} is-active{% endif %}" style="background-image:url('{{ slide.image_url }}')" role="img" aria-label="Photo of {{ slide.property.title }}"></div>{% empty %}<div class="edge-hero__slide is-active"></div>{% endfor %}
     <div class="container edge-hero__content">
         <div class="row align-items-center min-vh-75">

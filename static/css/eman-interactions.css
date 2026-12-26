@@ -31,7 +31,7 @@ html { scroll-behavior: smooth; }
 /* The active dash fills up over the slide's display time, so visitors can see the next one coming. */
 .hero-progress button.is-active::after {
     content: ""; position: absolute; inset: 0; background: var(--accent); transform-origin: left;
-    animation: hero-fill var(--hero-interval, 45000ms) linear forwards;
+    animation: hero-fill var(--hero-interval, 15000ms) linear forwards;
 }
 .edge-hero--paused .hero-progress button.is-active::after { animation-play-state: paused; }
 @keyframes hero-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
