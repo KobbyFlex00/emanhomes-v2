@@ -4,12 +4,14 @@ import cloudinary.exceptions
 from django import forms
 from django.contrib import admin, messages
 from django.core.exceptions import ValidationError
+from django.db import models
 from django.db.models import Q
 from django.forms.models import BaseInlineFormSet
 from django.http import HttpResponseRedirect
 from django.utils.html import format_html
 from django.utils.text import slugify
 
+from .image_uploads import WebImageField
 from .models import (
     Article,
     ContactMessage,
@@ -26,6 +28,8 @@ logger = logging.getLogger(__name__)
 
 # Shrinks photos in the browser before upload: Vercel refuses requests over 4.5 MB.
 IMAGE_UPLOAD_JS = ('js/admin-image-upload.js',)
+# HEIC photos from iPhones are accepted and stored as JPEG.
+WEB_IMAGE_FIELDS = {models.ImageField: {'form_class': WebImageField}}
 
 
 @admin.register(SiteConfiguration)
@@ -55,6 +59,28 @@ admin.site.register(TeamMember)
 class ServiceAdmin(admin.ModelAdmin):
     list_display = ('title', 'display_order', 'is_active')
     list_editable = ('display_order', 'is_active')
+
+
+class LogRejectedFormsMixin:
+    """Write the messages of a rejected admin form to the logs. Staff see them on the
+    page, but the request log only shows a 200, which hides why a save failed."""
+
+    def render_change_form(self, request, context, *args, **kwargs):
+        if request.method == 'POST':
+            problems = {}
+            adminform = context.get('adminform')
+            if adminform is not None and adminform.form.errors:
+                problems.update({field: list(errors) for field, errors in adminform.form.errors.items()})
+            for inline in context.get('inline_admin_formsets', []):
+                formset = inline.formset
+                if formset.non_form_errors():
+                    problems[f'{formset.prefix} (all)'] = list(formset.non_form_errors())
+                for index, errors in enumerate(formset.errors):
+                    for field, messages_ in errors.items():
+                        problems[f'{formset.prefix}-{index}-{field}'] = list(messages_)
+            if problems:
+                logger.warning('Admin %s form not saved: %s', self.model._meta.model_name, problems)
+        return super().render_change_form(request, context, *args, **kwargs)
 
 
 class PropertyAdminForm(forms.ModelForm):
@@ -97,6 +123,8 @@ class PropertyImageInline(admin.TabularInline):
     fields = ('preview', 'image', 'alt_text', 'caption', 'display_order')
     readonly_fields = ('preview',)
 
+    formfield_overrides = WEB_IMAGE_FIELDS
+
     class Media:
         js = IMAGE_UPLOAD_JS
 
@@ -108,7 +136,7 @@ class PropertyImageInline(admin.TabularInline):
 
 
 @admin.register(Property)
-class PropertyAdmin(admin.ModelAdmin):
+class PropertyAdmin(LogRejectedFormsMixin, admin.ModelAdmin):
     def changeform_view(self, request, *args, **kwargs):
         # Uploads go to Cloudinary while saving. If it refuses them, the save is rolled
         # back; tell staff why instead of showing the generic error page.
@@ -135,6 +163,8 @@ class PropertyAdmin(admin.ModelAdmin):
     form = PropertyAdminForm
     prepopulated_fields = {'slug': ('title',)}
     inlines = [PropertyImageInline]
+
+    formfield_overrides = WEB_IMAGE_FIELDS
 
     class Media:
         js = IMAGE_UPLOAD_JS
@@ -298,13 +328,15 @@ class LegalPageAdmin(admin.ModelAdmin):
 
 
 @admin.register(Article)
-class ArticleAdmin(admin.ModelAdmin):
+class ArticleAdmin(LogRejectedFormsMixin, admin.ModelAdmin):
     list_display = ('title', 'status', 'published_at', 'author_display_name', 'updated_at')
     list_filter = ('status',)
     search_fields = ('title', 'excerpt', 'body')
     prepopulated_fields = {'slug': ('title',)}
     readonly_fields = ('created_at', 'updated_at')
     actions = ('publish', 'unpublish')
+
+    formfield_overrides = WEB_IMAGE_FIELDS
 
     class Media:
         js = IMAGE_UPLOAD_JS

@@ -6,6 +6,9 @@ class CoreConfig(AppConfig):
     name = 'core'
 
     def ready(self):
+        from .image_uploads import register_heif_support
         from .roles import sync_staff_roles
+
+        register_heif_support()
 
         post_migrate.connect(sync_staff_roles, sender=self)

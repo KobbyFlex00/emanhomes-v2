@@ -1888,3 +1888,67 @@ class PropertySlugAdminTests(TestCase):
         with mock.patch('core.admin.fetch_cover', side_effect=CoverError('offline')):
             self.post_listing('Four Bedroom House, East Legon!', '')
         self.assertTrue(Property.objects.filter(slug='four-bedroom-house-east-legon').exists())
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class HeicUploadTests(TestCase):
+    """iPhone photos (HEIC) are accepted in the admin and stored as JPEG."""
+
+    def setUp(self):
+        import tempfile
+        self.media = tempfile.mkdtemp()
+        self.override = override_settings(MEDIA_ROOT=self.media)
+        self.override.enable()
+        self.client.force_login(User.objects.create_superuser('boss', 'boss@example.com', 'pw-12345!x'))
+        self.listing = make_property(title='House with post cover', main_image='properties/instagram-post.jpg')
+
+    def tearDown(self):
+        import shutil
+        self.override.disable()
+        shutil.rmtree(self.media, ignore_errors=True)
+
+    def heic(self, size=(2400, 1800)):
+        from io import BytesIO
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import Image
+        buffer = BytesIO()
+        Image.new('RGB', size, (80, 120, 170)).save(buffer, format='HEIF')
+        return SimpleUploadedFile('IMG_0042.HEIC', buffer.getvalue(), content_type='image/heic')
+
+    def post(self, **files):
+        data = {
+            'title': self.listing.title, 'slug': self.listing.slug, 'category': 'residential',
+            'status': 'for_sale', 'publication_status': 'published', 'currency': 'GHS', 'price': '1000',
+            'location': 'East Legon', 'description': 'Home', 'bedrooms': '4', 'bathrooms': '4',
+            'property_size_unit': 'sqm', 'amenities': '', 'video_url': self.listing.video_url,
+            'seo_title': '', 'seo_description': '',
+            'gallery-TOTAL_FORMS': '1', 'gallery-INITIAL_FORMS': '0',
+            'gallery-MIN_NUM_FORMS': '0', 'gallery-MAX_NUM_FORMS': '1000',
+            'gallery-0-alt_text': '', 'gallery-0-caption': '', 'gallery-0-display_order': '0',
+        }
+        data.update(files)
+        return self.client.post(f'/admin/core/property/{self.listing.pk}/change/', data)
+
+    def test_heic_main_image_replaces_the_post_cover_as_jpeg(self):
+        from PIL import Image
+        response = self.post(main_image=self.heic())
+        self.assertEqual(response.status_code, 302)
+        self.listing.refresh_from_db()
+        self.assertTrue(self.listing.main_image.name.startswith('properties/IMG_0042'))
+        self.assertTrue(self.listing.main_image.name.endswith('.jpg'))
+        with Image.open(self.listing.main_image.path) as stored:
+            self.assertEqual(stored.format, 'JPEG')
+            self.assertEqual(max(stored.size), 2000)
+
+    def test_heic_gallery_photo_is_stored_as_jpeg(self):
+        response = self.post(**{'gallery-0-image': self.heic((800, 600))})
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(self.listing.gallery.get().image.name.endswith('.jpg'))
+
+    def test_rejected_save_writes_the_reason_to_the_log(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        with self.assertLogs('core.admin', level='WARNING') as logs:
+            response = self.post(main_image=SimpleUploadedFile('notes.jpg', b'not a picture', 'image/jpeg'))
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("'main_image': ['Upload a valid image.", logs.output[0])
