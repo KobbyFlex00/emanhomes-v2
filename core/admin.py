@@ -1,12 +1,14 @@
 import logging
 
 import cloudinary.exceptions
+from django import forms
 from django.contrib import admin, messages
 from django.core.exceptions import ValidationError
 from django.db.models import Q
 from django.forms.models import BaseInlineFormSet
 from django.http import HttpResponseRedirect
 from django.utils.html import format_html
+from django.utils.text import slugify
 
 from .models import (
     Article,
@@ -53,6 +55,25 @@ admin.site.register(TeamMember)
 class ServiceAdmin(admin.ModelAdmin):
     list_display = ('title', 'display_order', 'is_active')
     list_editable = ('display_order', 'is_active')
+
+
+class PropertyAdminForm(forms.ModelForm):
+    """The slug fills in from the title as staff type (prepopulated_fields). Two listings
+    can share a title, so a slug that is already taken gets -2, -3... instead of an error."""
+
+    class Meta:
+        model = Property
+        fields = '__all__'
+
+    def clean_slug(self):
+        slug = slugify(self.cleaned_data.get('slug') or '')[:240]
+        if not slug:
+            return ''  # Property.save() makes one from the title
+        candidate, counter = slug, 2
+        while Property.objects.filter(slug=candidate).exclude(pk=self.instance.pk).exists():
+            candidate = f'{slug}-{counter}'
+            counter += 1
+        return candidate
 
 
 class PropertyImageInlineFormSet(BaseInlineFormSet):
@@ -111,6 +132,8 @@ class PropertyAdmin(admin.ModelAdmin):
     list_filter = ('publication_status', 'status', 'category', 'is_featured', 'currency')
     search_fields = ('reference_number', 'title', 'location', 'description')
     readonly_fields = ('reference_number', 'cover_preview', 'created_at', 'updated_at')
+    form = PropertyAdminForm
+    prepopulated_fields = {'slug': ('title',)}
     inlines = [PropertyImageInline]
 
     class Media:

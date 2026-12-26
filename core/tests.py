@@ -1847,3 +1847,44 @@ class ListingCarouselTests(TestCase):
         js = (Path(settings.BASE_DIR) / 'static/js/eman-interactions.js').read_text(encoding='utf-8')
         self.assertIn('function setupAutoplay', js)
         self.assertIn('reducedMotion', js.split('function setupAutoplay')[1].split('\n')[2])
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class PropertySlugAdminTests(TestCase):
+    def setUp(self):
+        self.client.force_login(User.objects.create_superuser('boss', 'boss@example.com', 'pw-12345!x'))
+
+    def post_listing(self, title, slug):
+        return self.client.post('/admin/core/property/add/', {
+            'title': title, 'slug': slug, 'category': 'land', 'status': 'for_sale',
+            'publication_status': 'published', 'currency': 'GHS', 'price': '1000', 'location': 'Aburi',
+            'description': 'Plot', 'bedrooms': '0', 'bathrooms': '0', 'property_size_unit': 'plots',
+            'amenities': '', 'video_url': 'https://youtu.be/abc123XYZ', 'seo_title': '', 'seo_description': '',
+            'gallery-TOTAL_FORMS': '0', 'gallery-INITIAL_FORMS': '0',
+            'gallery-MIN_NUM_FORMS': '0', 'gallery-MAX_NUM_FORMS': '1000',
+        })
+
+    def test_slug_fills_in_from_the_title_while_typing(self):
+        response = self.client.get('/admin/core/property/add/')
+        self.assertContains(response, 'admin/js/prepopulate_init.js')
+        self.assertContains(response, '&quot;id&quot;: &quot;#id_slug&quot;')
+        self.assertContains(response, '&quot;dependency_ids&quot;: [&quot;#id_title&quot;]')
+
+    def test_a_listing_with_the_same_title_gets_a_numbered_slug(self):
+        from unittest import mock
+
+        from .social_covers import CoverError
+        make_property(title='Plot at Aburi', slug='plot-at-aburi', main_image='properties/a.jpg')
+        with mock.patch('core.admin.fetch_cover', side_effect=CoverError('offline')):
+            response = self.post_listing('Plot at Aburi', 'plot-at-aburi')
+        self.assertEqual(response.status_code, 302)
+        # The prefilled slug is taken, so the new listing is saved as -2 instead of failing.
+        self.assertTrue(Property.objects.filter(slug='plot-at-aburi-2').exists())
+
+    def test_an_emptied_slug_is_made_from_the_title(self):
+        from unittest import mock
+
+        from .social_covers import CoverError
+        with mock.patch('core.admin.fetch_cover', side_effect=CoverError('offline')):
+            self.post_listing('Four Bedroom House, East Legon!', '')
+        self.assertTrue(Property.objects.filter(slug='four-bedroom-house-east-legon').exists())
