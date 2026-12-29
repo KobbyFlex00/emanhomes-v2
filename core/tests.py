@@ -143,7 +143,7 @@ class MediaStorageSettingsTests(TestCase):
         import os
         import subprocess
         import sys
-        child_env = {k: v for k, v in os.environ.items() if k not in ('VERCEL', 'VERCEL_ENV', 'VERCEL_URL', 'VERCEL_BRANCH_URL', 'VERCEL_PROJECT_PRODUCTION_URL', 'CLOUDINARY_URL', 'DEBUG', 'DATABASE_URL')}
+        child_env = {k: v for k, v in os.environ.items() if k not in ('VERCEL', 'VERCEL_ENV', 'VERCEL_URL', 'VERCEL_BRANCH_URL', 'VERCEL_PROJECT_PRODUCTION_URL', 'CLOUDINARY_URL', 'DEBUG', 'DATABASE_URL', 'ALLOWED_HOSTS', 'CSRF_TRUSTED_ORIGINS')}
         if env.get('VERCEL'):
             env.setdefault('DATABASE_URL', FAKE_DATABASE_URL)
         child_env.update(SECRET_KEY='test', DJANGO_SETTINGS_MODULE='emanhomes_project.settings', **env)
@@ -185,6 +185,9 @@ class MediaStorageSettingsTests(TestCase):
         self.assertIn("'emanhomes-abc123.vercel.app'", result.stdout)
         self.assertIn("'https://emanhomes-abc123.vercel.app'", result.stdout)
         self.assertEqual(result.stdout.count("'emanhomes.com'"), 1)  # already in the defaults; not duplicated
+        # The Ghana domain (emanhomes.com.gh), so admin logins and enquiry forms work there.
+        self.assertIn("'emanhomes.com.gh'", result.stdout)
+        self.assertIn("'https://emanhomes.com.gh'", result.stdout)
         # The project's short production alias (e.g. used in links shared on Facebook).
         self.assertIn("'emanhomes.vercel.app'", result.stdout)
         self.assertIn("'https://emanhomes.vercel.app'", result.stdout)

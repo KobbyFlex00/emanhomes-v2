@@ -36,11 +36,13 @@ if DEBUG and HOSTED:
     raise ImproperlyConfigured('DEBUG must not be enabled on a hosted deployment.')
 
 ALLOWED_HOSTS = [host for host in os.environ.get(
-    'ALLOWED_HOSTS', 'localhost,127.0.0.1,emanhomes.com,www.emanhomes.com'
+    'ALLOWED_HOSTS',
+    'localhost,127.0.0.1,emanhomes.com,www.emanhomes.com,emanhomes.com.gh,www.emanhomes.com.gh'
 ).split(',') if host]
 CSRF_TRUSTED_ORIGINS = [
     origin for origin in os.environ.get(
-        'CSRF_TRUSTED_ORIGINS', 'https://emanhomes.com,https://www.emanhomes.com'
+        'CSRF_TRUSTED_ORIGINS',
+        'https://emanhomes.com,https://www.emanhomes.com,https://emanhomes.com.gh,https://www.emanhomes.com.gh'
     ).split(',') if origin
 ]
 # Vercel provides the deployment's own *.vercel.app hostnames (no scheme). It has no
