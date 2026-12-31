@@ -143,7 +143,7 @@ class MediaStorageSettingsTests(TestCase):
         import os
         import subprocess
         import sys
-        child_env = {k: v for k, v in os.environ.items() if k not in ('VERCEL', 'VERCEL_ENV', 'VERCEL_URL', 'VERCEL_BRANCH_URL', 'VERCEL_PROJECT_PRODUCTION_URL', 'CLOUDINARY_URL', 'DEBUG', 'DATABASE_URL', 'ALLOWED_HOSTS', 'CSRF_TRUSTED_ORIGINS')}
+        child_env = {k: v for k, v in os.environ.items() if k not in ('VERCEL', 'VERCEL_ENV', 'VERCEL_URL', 'VERCEL_BRANCH_URL', 'VERCEL_PROJECT_PRODUCTION_URL', 'CLOUDINARY_URL', 'DEBUG', 'DATABASE_URL', 'ALLOWED_HOSTS', 'CSRF_TRUSTED_ORIGINS', 'SITE_URL')}
         if env.get('VERCEL'):
             env.setdefault('DATABASE_URL', FAKE_DATABASE_URL)
         child_env.update(SECRET_KEY='test', DJANGO_SETTINGS_MODULE='emanhomes_project.settings', **env)
@@ -151,6 +151,7 @@ class MediaStorageSettingsTests(TestCase):
             [sys.executable, '-c',
              'import django; django.setup(); from django.conf import settings; '
              'print(settings.ALLOWED_HOSTS, settings.CSRF_TRUSTED_ORIGINS, settings.SITE_NOINDEX); '
+             'print(settings.SITE_URL); '
              'print(settings.STORAGES["default"]["BACKEND"], settings.DEBUG, settings.SECURE_SSL_REDIRECT)'],
             env=child_env, capture_output=True, text=True,
         )
@@ -192,6 +193,8 @@ class MediaStorageSettingsTests(TestCase):
         self.assertIn("'emanhomes.vercel.app'", result.stdout)
         self.assertIn("'https://emanhomes.vercel.app'", result.stdout)
         self.assertIn('] False\n', result.stdout)  # production is indexable
+        # Canonical links and share previews use the Ghana domain by default.
+        self.assertIn('\nhttps://emanhomes.com.gh\n', result.stdout)
 
     def test_vercel_previews_are_noindex(self):
         result = self._load_settings(VERCEL='1', VERCEL_ENV='preview', CLOUDINARY_URL='cloudinary://k:s@demo')
