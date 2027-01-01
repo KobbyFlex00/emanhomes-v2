@@ -151,7 +151,7 @@ class MediaStorageSettingsTests(TestCase):
             [sys.executable, '-c',
              'import django; django.setup(); from django.conf import settings; '
              'print(settings.ALLOWED_HOSTS, settings.CSRF_TRUSTED_ORIGINS, settings.SITE_NOINDEX); '
-             'print(settings.SITE_URL); '
+             'print(settings.SITE_URL); print("redirect", settings.REDIRECT_VERCEL_HOSTS); '
              'print(settings.STORAGES["default"]["BACKEND"], settings.DEBUG, settings.SECURE_SSL_REDIRECT)'],
             env=child_env, capture_output=True, text=True,
         )
@@ -195,11 +195,13 @@ class MediaStorageSettingsTests(TestCase):
         self.assertIn('] False\n', result.stdout)  # production is indexable
         # Canonical links and share previews use the Ghana domain by default.
         self.assertIn('\nhttps://emanhomes.com.gh\n', result.stdout)
+        self.assertIn('redirect True', result.stdout)  # *.vercel.app sends visitors to SITE_URL
 
     def test_vercel_previews_are_noindex(self):
         result = self._load_settings(VERCEL='1', VERCEL_ENV='preview', CLOUDINARY_URL='cloudinary://k:s@demo')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('] True\n', result.stdout)
+        self.assertIn('redirect False', result.stdout)  # previews keep their own address
 
     def test_debug_defaults_off_with_https_redirect(self):
         result = self._load_settings()
@@ -1958,3 +1960,31 @@ class HeicUploadTests(TestCase):
             response = self.post(main_image=SimpleUploadedFile('notes.jpg', b'not a picture', 'image/jpeg'))
         self.assertEqual(response.status_code, 200)
         self.assertIn("'main_image': ['Upload a valid image.", logs.output[0])
+
+
+@override_settings(
+    REDIRECT_VERCEL_HOSTS=True, SITE_URL='https://emanhomes.com.gh', SECURE_SSL_REDIRECT=False,
+    ALLOWED_HOSTS=['emanhomes.vercel.app', 'emanhomes-abc123.vercel.app', 'emanhomes.com.gh', 'testserver'],
+)
+class PrimaryDomainRedirectTests(TestCase):
+    def test_vercel_address_redirects_to_main_domain_keeping_the_path(self):
+        response = self.client.get('/properties/?status=for_sale', HTTP_HOST='emanhomes.vercel.app')
+        self.assertEqual(response.status_code, 301)
+        self.assertEqual(response['Location'], 'https://emanhomes.com.gh/properties/?status=for_sale')
+
+    def test_deployment_address_redirects_too(self):
+        response = self.client.get('/', HTTP_HOST='emanhomes-abc123.vercel.app')
+        self.assertEqual(response['Location'], 'https://emanhomes.com.gh/')
+
+    def test_health_check_still_answers_on_vercel_address(self):
+        response = self.client.get('/healthz/', HTTP_HOST='emanhomes.vercel.app')
+        self.assertEqual(response.status_code, 200)
+
+    def test_main_domain_is_served(self):
+        response = self.client.get('/', HTTP_HOST='emanhomes.com.gh')
+        self.assertEqual(response.status_code, 200)
+
+    @override_settings(REDIRECT_VERCEL_HOSTS=False)
+    def test_previews_keep_their_vercel_address(self):
+        response = self.client.get('/', HTTP_HOST='emanhomes-abc123.vercel.app')
+        self.assertEqual(response.status_code, 200)

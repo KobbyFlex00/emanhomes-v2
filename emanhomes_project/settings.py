@@ -77,6 +77,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'core.middleware.PrimaryDomainRedirectMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -217,6 +218,9 @@ EMAIL_SUBJECT_PREFIX = os.environ.get('EMAIL_SUBJECT_PREFIX', '[EmanHomes] ')
 # --- SEO ---
 # Canonical address used for canonical links, share previews and structured data.
 SITE_URL = os.environ.get('SITE_URL', 'https://emanhomes.com.gh').rstrip('/')
+# In production, Vercel's own *.vercel.app addresses redirect to SITE_URL
+# (core.middleware.PrimaryDomainRedirectMiddleware). Previews keep theirs.
+REDIRECT_VERCEL_HOSTS = env_bool('REDIRECT_VERCEL_HOSTS', VERCEL_ENV == 'production')
 # Ask search engines not to index this deployment. Vercel preview deployments are
 # never indexed, and neither are the *.vercel.app hostnames (see NOINDEX_HOST_SUFFIXES).
 SITE_NOINDEX = env_bool('SITE_NOINDEX', False) or VERCEL_ENV == 'preview'
